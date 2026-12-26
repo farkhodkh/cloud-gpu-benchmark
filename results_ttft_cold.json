@@ -1,0 +1,40 @@
+{
+  "model": "Qwen/Qwen3-8B",
+  "date": "2026-12-26 17:59 UTC",
+  "gpu": "RTX 4090 24GB",
+  "results": [
+    {
+      "prompt": "short",
+      "prompt_tokens": 77,
+      "ttft_ms_median": 30.8,
+      "ttft_ms_min": 30.3,
+      "ttft_ms_max": 32.7,
+      "decode_tok_s_median": 58.2,
+      "runs": 5,
+      "max_tokens": 256,
+      "mode": "unique_prompts"
+    },
+    {
+      "prompt": "medium",
+      "prompt_tokens": 1707,
+      "ttft_ms_median": 187.6,
+      "ttft_ms_min": 187.4,
+      "ttft_ms_max": 193.2,
+      "decode_tok_s_median": 57.4,
+      "runs": 5,
+      "max_tokens": 256,
+      "mode": "unique_prompts"
+    },
+    {
+      "prompt": "long",
+      "prompt_tokens": 6908,
+      "ttft_ms_median": 791.6,
+      "ttft_ms_min": 773.8,
+      "ttft_ms_max": 793.0,
+      "decode_tok_s_median": 54.8,
+      "runs": 5,
+      "max_tokens": 256,
+      "mode": "unique_prompts"
+    }
+  ]
+}
