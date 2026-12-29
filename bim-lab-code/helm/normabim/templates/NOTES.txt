@@ -1,0 +1,5 @@
+NormaBIM {{ .Chart.AppVersion }}: образ {{ include "normabim.image" . }}
+Модель {{ .Values.model.name }}: stable v{{ .Values.model.stableVersion }}{{ if .Values.model.canaryVersion }}, canary v{{ .Values.model.canaryVersion }} ({{ .Values.model.canaryWeight }}){{ end }}
+Проверка: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "normabim.fullname" . }}-intent 8095:80
+          curl -s localhost:8095/version
+Откат приложения: helm rollback {{ .Release.Name }} <ревизия>;  откат модели: --set model.stableVersion=<прошлая>

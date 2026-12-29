@@ -1,0 +1,100 @@
+# cloud/compose.cloud.yaml — инференс-стенд на облачной VM с одной GPU NVIDIA:
+#   vLLM (LLM, OpenAI API) + Triton (эмбеддер/реранкер в ONNX/TensorRT, гл. 20–21) + Prometheus + Grafana
+#   + DCGM-экспортёр (метрики GPU). НЕ ЗАПУСКАЛСЯ в курсе: нужен GPU NVIDIA; на Mac проверен только
+#   `docker compose config` (синтаксис и подстановка переменных).
+#
+# Главное правило безопасности: все порты опубликованы ТОЛЬКО на 127.0.0.1 инстанса. Снаружи открыт лишь SSH;
+# на Mac сервисы видны через LocalForward (cloud/ssh_config.example). Docker публикует порты в обход ufw,
+# поэтому «8000:8000» без 127.0.0.1 открыло бы vLLM всему интернету.
+#
+#   cd ~/bim-lab && cp cloud/secrets.env.example ~/.normabim.env && chmod 600 ~/.normabim.env   # HF_TOKEN
+#   docker compose -f cloud/compose.cloud.yaml --env-file ~/.normabim.env up -d
+#   docker compose -f cloud/compose.cloud.yaml ps
+#   docker compose -f cloud/compose.cloud.yaml down          # остановить; том hf-cache останется
+#
+# Одна GPU делится между vLLM и Triton: vLLM берёт VLLM_GPU_UTIL (по умолчанию 0.80) VRAM, остальное — Triton.
+name: normabim-cloud
+
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+services:
+  vllm:
+    <<: *gpu
+    image: vllm/vllm-openai:${VLLM_TAG:-v0.35.0}            # закреплённая версия, не latest
+    command: ["--model", "${LLM_MODEL:-Qwen/Qwen3-8B-FP8}", "--served-model-name", "normabim-llm",
+              "--max-model-len", "${VLLM_MAX_LEN:-16384}", "--gpu-memory-utilization", "${VLLM_GPU_UTIL:-0.80}",
+              "--enable-prefix-caching"]
+    ipc: host
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}                                # read-only токен из env-файла (chmod 600)
+      HF_HOME: /hf
+    volumes:
+      - ${HF_CACHE_DIR:-hf-cache}:/hf                        # веса — на постоянном томе, не в образе
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 300s
+    restart: unless-stopped
+
+  triton:
+    <<: *gpu
+    image: nvcr.io/nvidia/tritonserver:${TRITON_TAG:-26.11-py3}   # Triton 2.75, CUDA 13.5.0, TensorRT 11.5, ORT 1.31.1
+    command: ["tritonserver", "--model-repository=/models", "--model-control-mode=poll",
+              "--repository-poll-secs=30"]
+    shm_size: 1g
+    volumes:
+      - ${TRITON_REPO:-../triton-server/model_repository}:/models:ro   # репозиторий моделей гл. 20 (TRITON_REPO=…)
+    ports:
+      - "127.0.0.1:8010:8000"                                # HTTP (на хосте 8010: 8000 занят vLLM)
+      - "127.0.0.1:8001:8001"                                # gRPC
+      - "127.0.0.1:8002:8002"                                # метрики Prometheus
+    restart: unless-stopped
+
+  dcgm-exporter:
+    <<: *gpu
+    image: nvcr.io/nvidia/k8s/dcgm-exporter:${DCGM_TAG:-4.5.2-4.8.1-ubuntu22.04}
+    cap_add: [SYS_ADMIN]
+    expose: ["9400"]                                         # только внутри сети compose
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:${PROM_TAG:-v3.17.0}
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prom-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:${GRAFANA_TAG:-12.4.18}
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin   # пароль не в YAML и не в env
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    secrets: [grafana_admin]
+    volumes:
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+secrets:
+  grafana_admin:
+    file: ${GRAFANA_ADMIN_FILE:-~/.normabim-grafana-admin}   # создайте: openssl rand -base64 24 > …; chmod 600
+
+volumes:
+  hf-cache:
+  prom-data:
+  grafana-data:

@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+# Образ сервисов NormaBIM для CPU (гл. 14). Один образ — роли retrieval / parser / design / gateway (SERVICES=...).
+# Без torch: поиск BM25 + E5 в ONNX Runtime, LLM — fake или внешний OpenAI-совместимый сервер (vLLM).
+#   docker build -f docker/Dockerfile.cpu -t normabim-api:cpu .          (из корня bim-lab-code)
+
+# ---------- стадия 1: сборка зависимостей (компиляторы и кэш pip остаются здесь)
+FROM python:3.12-slim AS builder
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN python -m venv /opt/venv
+COPY requirements/docker-cpu.txt /tmp/requirements.txt
+RUN /opt/venv/bin/pip install -r /tmp/requirements.txt
+
+# ---------- стадия 2: рантайм — только venv и код
+FROM python:3.12-slim AS runtime
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    SERVICES=all LLM_BACKEND=fake RETRIEVER=bm25 JOBS_DIR=/data/jobs PORT=8000
+RUN useradd --create-home --uid 10001 app && mkdir -p /data/jobs /app/runs/cache && chown -R app /data /app
+COPY --from=builder /opt/venv /opt/venv
+WORKDIR /app
+COPY --chown=app bimai/ ./bimai/
+USER app
+EXPOSE 8000
+# веса моделей НЕ в образе: ONNX-модель монтируется в /models (том, PVC), кэш эмбеддингов — в /app/runs/cache
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
+  CMD python -c "import os,urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/healthz', timeout=2)"
+CMD ["sh", "-c", "exec uvicorn bimai.services.app:app --host 0.0.0.0 --port ${PORT} --workers 1"]

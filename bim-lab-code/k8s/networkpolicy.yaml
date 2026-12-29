@@ -1,0 +1,21 @@
+# К vLLM ходят только API-сервисы NormaBIM: модель и данные заказчика не доступны остальным подам кластера.
+# Работает, если CNI поддерживает NetworkPolicy (Calico, Cilium).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vllm-from-api-only
+spec:
+  podSelector:
+    matchLabels:
+      app: vllm
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [retrieval, parser, design]
+      ports:
+        - port: 8000
+          protocol: TCP

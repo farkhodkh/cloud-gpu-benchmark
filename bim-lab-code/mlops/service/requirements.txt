@@ -1,0 +1,12 @@
+# Сервис намерений (гл. 22): без PyTorch и без transformers — токенизатор на Rust (tokenizers) + HTTP к Triton.
+fastapi==0.168.3
+uvicorn==0.58.0
+httpx==0.29.0
+pydantic==2.14.4
+prometheus-client==0.27.0
+tokenizers==0.23.3
+numpy==2.5.5
+onnxruntime==1.32.0            # BACKEND=ort (без Triton): локальная проверка и запасной режим
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
+opentelemetry-instrumentation-fastapi==0.67b2

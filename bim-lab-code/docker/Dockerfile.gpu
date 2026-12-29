@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1
+# Образ сервисов NormaBIM для узлов с GPU NVIDIA (гл. 14) — НЕ ЗАПУСКАЛСЯ в курсе (нет GPU NVIDIA).
+# Нужен, когда в самом сервисе работает torch на GPU: RETRIEVER=hybrid (E5 + реранкер на CUDA) или LLM_BACKEND=hf.
+# Сама большая LLM в этот образ не входит: её обслуживает официальный образ vllm/vllm-openai (см. compose.yaml).
+#
+# Колёса PyTorch уже содержат CUDA runtime и cuDNN; от хоста нужен только драйвер NVIDIA и NVIDIA Container
+# Toolkit (гл. 01). Поэтому база — python:3.12-slim, а не nvidia/cuda:*-devel (тот нужен для сборки CUDA-кода).
+#   docker build -f docker/Dockerfile.gpu -t normabim-api:gpu .
+
+FROM python:3.12-slim AS builder
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN python -m venv /opt/venv
+COPY requirements/ /tmp/requirements/
+# сначала torch с CUDA 13.5 (индекс cu135, гл. 01), затем остальное: torch==2.16.0 уже удовлетворён 2.16.0+cu135
+RUN /opt/venv/bin/pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cu135 \
+ && /opt/venv/bin/pip install -r /tmp/requirements/services.txt
+
+FROM python:3.12-slim AS runtime
+ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    SERVICES=retrieval RETRIEVER=hybrid LLM_BACKEND=openai JOBS_DIR=/data/jobs PORT=8000 \
+    HF_HOME=/models/hf NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,utility
+RUN useradd --create-home --uid 10001 app && mkdir -p /data/jobs /models && chown -R app /data /models
+COPY --from=builder /opt/venv /opt/venv
+WORKDIR /app
+COPY --chown=app bimai/ ./bimai/
+USER app
+EXPOSE 8000
+# веса E5/реранкера скачиваются в HF_HOME=/models/hf — это том (PVC), а не слой образа
+CMD ["sh", "-c", "exec uvicorn bimai.services.app:app --host 0.0.0.0 --port ${PORT} --workers 1"]

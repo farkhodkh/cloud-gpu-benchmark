@@ -1,0 +1,39 @@
+{{- if .Values.modelSync.enabled }}
+# Хук: версии из MLflow Model Registry → общий том → Triton load (тот же порядок, что в mlops/deploy.py).
+# post-install: при первой установке PVC и Triton должны уже существовать; pre-upgrade: новые версии загружаются
+# в работающий Triton ДО того, как поды сервиса получат новый routing.json.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "normabim.fullname" . }}-model-sync-{{ .Release.Revision }}
+  labels: {{- include "normabim.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: sync
+          image: {{ .Values.modelSync.image }}
+          command: [ "python", "-m", "mlops.deploy", "--serving", "/serving",
+                     "--stable", {{ .Values.model.stableVersion | quote }},
+                     "--canary", {{ .Values.model.canaryVersion | default "" | quote }},
+                     "--canary-weight", {{ .Values.model.canaryWeight | quote }},
+                     "--kind", {{ .Values.model.tritonKind | quote }},
+                     "--triton", "http://{{ include "normabim.fullname" . }}-triton:8000" ]
+          env:
+            - name: MLFLOW_TRACKING_URI
+              value: {{ .Values.modelSync.mlflowTrackingUri | quote }}
+            - name: MLFLOW_TRACKING_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.modelSync.existingSecret }}, key: MLFLOW_TRACKING_TOKEN }
+          volumeMounts:
+            - { name: model-store, mountPath: /serving }
+      volumes:
+        - name: model-store
+          persistentVolumeClaim: { claimName: {{ include "normabim.fullname" . }}-model-store }
+{{- end }}

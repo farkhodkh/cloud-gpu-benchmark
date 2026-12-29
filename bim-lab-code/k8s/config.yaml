@@ -1,0 +1,17 @@
+# Несекретная конфигурация (12-factor): одна ConfigMap на все API-сервисы, роль задаёт SERVICES в Deployment.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: normabim-config
+data:
+  LLM_BACKEND: openai
+  OPENAI_BASE_URL: http://vllm:8000/v1
+  LLM_MODEL: Qwen/Qwen3.8-27B-FP8
+  RETRIEVER: hybrid-onnx
+  ONNX_MODEL_PATH: /models/e5-small.int8.onnx
+  QDRANT_URL: ""                 # пусто: индекс 245 пунктов в памяти пода; для больших корпусов — Qdrant + Job индексации
+  SPEC_MODE: auto
+  LOG_LEVEL: INFO
+  RETRIEVAL_URL: http://retrieval:8000
+  PARSER_URL: http://parser:8000
+  DESIGN_URL: http://design:8000

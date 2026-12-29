@@ -1,0 +1,5 @@
+# веса и токенизаторы копирует python -m bimai.trt.triton_repo — в git только конфиги и код
+model_repository/*/1/*.onnx
+model_repository/*/1/tokenizer.json
+model_repository_gpu/*/1/*.plan
+model_repository_gpu/*/1/*.onnx

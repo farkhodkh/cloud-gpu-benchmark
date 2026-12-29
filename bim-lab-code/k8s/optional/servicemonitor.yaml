@@ -1,0 +1,16 @@
+# Необязательно (нужен Prometheus Operator, CRD monitoring.coreos.com). Сбор /metrics API-сервисов и vLLM.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: normabim
+  namespace: normabim
+spec:
+  selector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [retrieval, parser, design, gateway, vllm]
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

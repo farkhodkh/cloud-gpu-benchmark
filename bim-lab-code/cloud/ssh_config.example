@@ -1,0 +1,43 @@
+# cloud/ssh_config.example — блоки для ~/.ssh/config на Mac (клиент).
+# Скопируйте нужный блок, подставьте адрес/порт из консоли провайдера и подключайтесь: ssh gpu
+# Все сервисы на инстансе слушают ТОЛЬКО 127.0.0.1; на Mac они видны через LocalForward:
+#   8888 Jupyter · 8000 vLLM / trtllm-serve · 8001/8002 Triton gRPC/metrics · 8010 Triton HTTP
+#   5000 MLflow · 3000 Grafana · 9090 Prometheus
+# Порт Triton HTTP на инстансе — 8000; на Mac пробрасываем его на 8010, чтобы не конфликтовать с vLLM.
+
+Host *
+    ServerAliveInterval 30        # держать туннель живым через NAT
+    ServerAliveCountMax 4
+    AddKeysToAgent yes
+    UseKeychain yes               # macOS: пароль ключа хранится в Связке ключей (только для Mac)
+    IdentitiesOnly yes            # не перебирать все ключи из агента
+
+# --- VM-провайдеры (Lambda, Nebius): обычный IP и порт 22
+Host gpu
+    HostName 203.0.113.10          # ← публичный IP инстанса (пример из документационного диапазона)
+    User ubuntu                    # Lambda: ubuntu; Nebius: пользователь из cloud-init (в примере — user)
+    IdentityFile ~/.ssh/id_ed25519_gpu
+    LocalForward 8888 127.0.0.1:8888
+    LocalForward 8000 127.0.0.1:8000
+    LocalForward 8010 127.0.0.1:8010
+    LocalForward 8001 127.0.0.1:8001
+    LocalForward 8002 127.0.0.1:8002
+    LocalForward 5000 127.0.0.1:5000
+    LocalForward 3000 127.0.0.1:3000
+    LocalForward 9090 127.0.0.1:9090
+    ExitOnForwardFailure yes       # порт на Mac занят → ошибка сразу, а не «тихо без туннеля»
+
+# --- Контейнерные провайдеры (Runpod, Vast.ai): root и нестандартный порт из консоли
+#     Runpod: «Connect» → SSH over exposed TCP (IP и порт; переменная RUNPOD_TCP_PORT_22 внутри пода)
+#     Vast.ai: vastai ssh-url <ID> → ssh://root@HOST:PORT
+Host gpu-pod
+    HostName 198.51.100.20
+    Port 40022
+    User root
+    IdentityFile ~/.ssh/id_ed25519_gpu
+    LocalForward 8888 127.0.0.1:8888
+    LocalForward 8000 127.0.0.1:8000
+    LocalForward 5000 127.0.0.1:5000
+    ExitOnForwardFailure yes
+    # хосты маркетплейса меняются при каждой аренде — known_hosts храним отдельно, чтобы не засорять основной
+    UserKnownHostsFile ~/.ssh/known_hosts_gpu

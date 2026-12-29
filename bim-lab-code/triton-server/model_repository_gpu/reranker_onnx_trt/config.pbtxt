@@ -1,0 +1,23 @@
+# Тот же ONNX, но в ORT backend на GPU с ускорителем TensorRT (TensorRT EP внутри ONNX Runtime).
+# Engine строится при первой загрузке и кэшируется. НЕ ЗАПУСКАЛСЯ в курсе: нужен GPU NVIDIA.
+name: "reranker_onnx_trt"
+backend: "onnxruntime"
+max_batch_size: 64
+input [
+  { name: "input_ids"       data_type: TYPE_INT64  dims: [ -1 ] },
+  { name: "attention_mask"  data_type: TYPE_INT64  dims: [ -1 ] }
+]
+output [ { name: "logits"  data_type: TYPE_FP32  dims: [ 1 ] } ]
+dynamic_batching { max_queue_delay_microseconds: 1000 }
+instance_group [ { count: 1  kind: KIND_GPU  gpus: [ 0 ] } ]
+optimization {
+  execution_accelerators {
+    gpu_execution_accelerator : [ {
+      name : "tensorrt"
+      parameters { key: "precision_mode"        value: "FP16" }
+      parameters { key: "max_workspace_size_bytes" value: "4294967296" }
+      parameters { key: "trt_engine_cache_enable"  value: "1" }
+      parameters { key: "trt_engine_cache_path"    value: "/models_cache/reranker_onnx_trt" }
+    } ]
+  }
+}

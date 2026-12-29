@@ -1,0 +1,102 @@
+# vLLM — OpenAI-совместимый сервер LLM на GPU NVIDIA (по документации vLLM «Deploy with Kubernetes»).
+# Требуется NVIDIA GPU Operator (драйвер, Container Toolkit, device plugin → ресурс nvidia.com/gpu).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  labels:
+    app: vllm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate               # GPU не хватит на «старый + новый» под одновременно (RollingUpdate завис бы)
+  selector:
+    matchLabels:
+      app: vllm
+  template:
+    metadata:
+      labels:
+        app: vllm
+    spec:
+      nodeSelector:
+        nvidia.com/gpu.present: "true"          # метка от GPU Feature Discovery (ставит GPU Operator)
+      tolerations:
+        - key: nvidia.com/gpu                   # GPU-узлы обычно «заражены» (taint), чтобы туда не шли CPU-поды
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:latest        # закрепите версию в продакшене
+          args:
+            - --model=$(LLM_MODEL)
+            - --served-model-name=$(LLM_MODEL)
+            - --max-model-len=16384
+            - --gpu-memory-utilization=0.90
+            - --enable-prefix-caching
+          env:
+            - name: LLM_MODEL
+              valueFrom:
+                configMapKeyRef:
+                  name: normabim-config
+                  key: LLM_MODEL
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: normabim-secrets
+                  key: HF_TOKEN
+          ports:
+            - name: http
+              containerPort: 8000
+          resources:
+            requests:
+              cpu: "4"
+              memory: 32Gi
+              nvidia.com/gpu: "1"
+            limits:
+              memory: 48Gi
+              nvidia.com/gpu: "1"               # GPU — только целыми картами (или долями через MIG / time-slicing)
+          volumeMounts:
+            - name: model-cache
+              mountPath: /root/.cache/huggingface
+            - name: shm
+              mountPath: /dev/shm
+          startupProbe:                         # загрузка весов и CUDA-графов — минуты; до успеха другие пробы молчат
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 90                # до 15 минут
+          readinessProbe:                       # /health_generate проверяет, что движок реально генерирует
+            httpGet:
+              path: /health_generate?timeout_s=20
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 30
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+      volumes:
+        - name: model-cache
+          persistentVolumeClaim:
+            claimName: vllm-model-cache
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm
+  labels:
+    app: vllm
+spec:
+  selector:
+    app: vllm
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

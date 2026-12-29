@@ -1,0 +1,9 @@
+# Prometheus для стека Triton (гл. 20): метрики Triton (порт 8002) и шлюза (/metrics).
+global:
+  scrape_interval: 5s          # учебное значение; в проде 15–30 с
+scrape_configs:
+  - job_name: triton
+    static_configs: [ { targets: [ "triton:8002" ] } ]       # nv_inference_*, nv_gpu_* (на GPU), nv_cpu_*
+  - job_name: rerank-gateway
+    metrics_path: /metrics
+    static_configs: [ { targets: [ "gateway:8000" ] } ]

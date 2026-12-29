@@ -1,0 +1,21 @@
+# MLflow Projects (гл. 22): тот же конвейер как «проект» MLflow — mlflow run . -e <точка входа> -P ...
+# В курсе главный оркестратор шагов — DVC (кэш, зависимости, версии данных); MLproject полезен, когда запуск
+# идёт из MLflow (удалённый бэкенд Kubernetes/Databricks, mlflow.run из кода) и нужен единый способ передать параметры.
+name: normabim-intent
+
+python_env: python_env.yaml
+
+entry_points:
+  main:
+    command: "dvc repro"
+  train:
+    parameters:
+      lr: {type: float, default: 0.0001}
+      max_length: {type: string, default: "64"}   # у MLproject нет int: float дал бы "64.0"
+    command: "dvc exp run --temp -S train.lr={lr} -S train.max_length={max_length}"
+  evaluate:
+    command: "python -m mlops.stages.evaluate"
+  gate:
+    parameters:
+      champion_f1: {type: float, default: 0.0}
+    command: "python -m mlops.gate --champion-f1 {champion_f1}"

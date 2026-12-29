@@ -1,0 +1,19 @@
+# Необязательно (нужен KEDA, CRD keda.sh). Масштабирование vLLM по очереди движка: сумма vllm:num_requests_waiting
+# по всем подам. Каждая новая реплика — ещё одна GPU, поэтому maxReplicaCount = числу доступных карт.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: vllm
+  namespace: normabim
+spec:
+  scaleTargetRef:
+    name: vllm
+  minReplicaCount: 1
+  maxReplicaCount: 4
+  cooldownPeriod: 600
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-operated.monitoring.svc:9090
+        query: sum(vllm:num_requests_waiting{namespace="normabim"})
+        threshold: "8"

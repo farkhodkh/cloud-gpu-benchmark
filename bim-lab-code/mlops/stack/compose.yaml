@@ -1,0 +1,94 @@
+# NormaBIM MLOps-стенд (гл. 22): классификатор намерений в Triton + сервис + наблюдаемость. Запуск из корня bim-lab-code:
+#   python ch22/lab22_5_stack.py            (собирает образ, поднимает стек, выкатывает @champion, проверяет)
+#   docker compose -f mlops/stack/compose.yaml up -d --build
+#   docker compose -f mlops/stack/compose.yaml down -v
+# GPU (НЕ ЗАПУСКАЛОСЬ): + -f mlops/stack/compose.gpu.yaml (Triton на GPU, DCGM exporter, vLLM — профиль llm).
+#
+# Модели и пакеты токенизатора не входят в образы: каталог runs/ch22/serving пишет mlops/deploy.py
+# (из реестра MLflow), Triton и сервис читают его через bind mount.
+name: normabim-mlops
+services:
+  triton:
+    image: nvcr.io/nvidia/tritonserver:26.11-py3          # тот же тег, что в гл. 20 (arm64 работает на CPU)
+    command: >
+      tritonserver --model-repository=/models
+                   --model-control-mode=explicit
+                   --strict-readiness=true
+                   --log-verbose=0
+                   --metrics-interval-ms=2000
+    volumes:
+      - ../../runs/ch22/serving/triton_repo:/models:ro
+    ports: [ "127.0.0.1:8100:8000", "127.0.0.1:8102:8002" ]  # только localhost; HTTP KServe v2 (для deploy.py с хоста), метрики
+    healthcheck:
+      test: [ "CMD", "curl", "-sf", "localhost:8000/v2/health/live" ]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  intent:
+    build:
+      context: ..                                          # каталог mlops/
+      dockerfile: service/Dockerfile
+      args: { IMAGE_TAG: "${IMAGE_TAG:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
+    image: normabim-intent:${IMAGE_TAG:-dev}
+    environment:
+      BACKEND: triton
+      TRITON_URL: http://triton:8000
+      SERVING_DIR: /serving
+      ROUTER_THRESHOLD: "0.9"
+      DRIFT_WINDOW: "200"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: normabim-intent
+    volumes:
+      - ../../runs/ch22/serving:/serving:ro
+    ports: [ "127.0.0.1:8095:8000" ]
+    depends_on:
+      triton: { condition: service_healthy }
+      otel-collector: { condition: service_started }
+
+  alert-sink:                                              # приёмник webhook Alertmanager (вместо Slack/PagerDuty)
+    image: normabim-intent:${IMAGE_TAG:-dev}
+    command: [ "uvicorn", "mlops.service.alert_sink:app", "--host", "0.0.0.0", "--port", "8000" ]
+    ports: [ "127.0.0.1:8096:8000" ]
+    depends_on: [ intent ]
+
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2d
+      - --web.enable-lifecycle                             # POST /-/reload — перечитать правила без рестарта
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+    ports: [ "127.0.0.1:9095:9090" ]
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    command: [ "--config.file=/etc/alertmanager/alertmanager.yml" ]
+    volumes: [ "./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" ]
+    ports: [ "127.0.0.1:9093:9093" ]
+
+  grafana:
+    image: grafana/grafana:13.3.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?задайте GRAFANA_ADMIN_PASSWORD в окружении или .env (не в git)}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"                    # только для локального стенда: просмотр без входа
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: [ "127.0.0.1:3005:3000" ]
+    depends_on: [ prometheus, jaeger ]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.164.0
+    command: [ "--config=/etc/otelcol/config.yaml" ]
+    volumes: [ "./otel/collector.yaml:/etc/otelcol/config.yaml:ro" ]
+    depends_on: [ jaeger ]
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0                     # Jaeger v2 (на базе Collector): OTLP 4317/4318, UI 16686
+    ports: [ "127.0.0.1:16686:16686" ]

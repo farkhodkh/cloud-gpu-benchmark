@@ -1,0 +1,22 @@
+# cloud/idle-shutdown.service — systemd-юнит для cloud/idle_shutdown.sh на облачной VM (Lambda, Nebius,
+# Vast.ai VM). На подах Runpod / контейнерах Vast.ai systemd обычно нет — там запускайте скрипт через nohup.
+# Установка (на инстансе, не на Mac; в курсе не запускалось):
+#   sudo install -m 0755 cloud/idle_shutdown.sh /usr/local/bin/idle_shutdown.sh
+#   sudo install -m 0600 /dev/null /etc/idle-shutdown.env      # PROVIDER=..., DRY_RUN=0, ключи — только здесь
+#   sudo cp cloud/idle-shutdown.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now idle-shutdown
+#   journalctl -u idle-shutdown -f                             # лог решений раз в минуту
+[Unit]
+Description=Stop cloud GPU instance after N idle minutes
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/idle-shutdown.env
+ExecStart=/usr/local/bin/idle_shutdown.sh
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

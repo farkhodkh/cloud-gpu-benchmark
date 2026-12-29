@@ -1,0 +1,61 @@
+# Значения по умолчанию = CPU-стенд (kind/k3d/minikube на ноутбуке). GPU — values-gpu.yaml поверх этого файла.
+image:
+  repository: ghcr.io/your-org/normabim-intent
+  tag: ""                       # пусто → .Chart.AppVersion; в CI: --set image.tag=<версия из metadata-action>
+  pullPolicy: IfNotPresent
+imagePullSecrets: []            # приватный GHCR: секрет docker-registry, созданный вне чарта
+
+intent:
+  replicas: 2
+  routerThreshold: "0.9"
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  otelEndpoint: ""              # например http://otel-collector.observability:4318; пусто — трассы выключены
+
+# Версии модели из MLflow Model Registry. Выкатка/канарейка/откат = смена этих трёх полей + helm upgrade.
+model:
+  name: normabim-intent-classifier
+  stableVersion: "1"
+  canaryVersion: ""
+  canaryWeight: 0
+  tritonKind: KIND_CPU
+
+# Хук model-sync (pre-install/pre-upgrade): качает версии из реестра в общий том и просит Triton их загрузить.
+modelSync:
+  enabled: true
+  image: ghcr.io/your-org/normabim-mlops-tools:22.0   # образ с bim-lab-code + mlflow (собирается отдельно)
+  mlflowTrackingUri: http://mlflow.mlops:5000
+  existingSecret: normabim-mlflow     # Secret с ключом MLFLOW_TRACKING_TOKEN (создаётся вне чарта / External Secrets)
+
+modelStore:                     # общий том: triton_repo/ и bundles/ (ReadWriteMany: NFS, CephFS, файловое хранилище облака)
+  storageClass: ""
+  size: 5Gi
+  accessMode: ReadWriteMany
+
+triton:
+  image: nvcr.io/nvidia/tritonserver:26.11-py3
+  replicas: 1
+  gpu: false
+  resources:
+    requests: { cpu: "1", memory: 2Gi }
+    limits: { memory: 4Gi }
+  nodeSelector: {}
+  tolerations: []
+
+vllm:
+  enabled: false
+  image: vllm/vllm-openai:v0.35.0
+  model: Qwen/Qwen3-8B
+  maxModelLen: 16384
+  gpuMemoryUtilization: "0.90"
+  extraArgs: []
+  hfTokenSecret: normabim-secrets    # Secret с ключом HF_TOKEN (только если модель закрыта лицензией)
+  cacheSize: 60Gi
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+
+monitoring:
+  serviceMonitor: false         # нужен Prometheus Operator (CRD monitoring.coreos.com)
+  prometheusRule: false

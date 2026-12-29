@@ -1,0 +1,13 @@
+# multilingual-e5-small в ONNX (гл. 11.3): пулинг и L2-нормировка уже внутри графа → сразу вектор 384.
+# Файл 1/model.onnx = runs/ch11/onnx/e5-small.fp32.onnx (prepare_repository(e5_int8=True) — INT8).
+name: "e5_onnx"
+backend: "onnxruntime"
+max_batch_size: 64
+input [
+  { name: "input_ids"       data_type: TYPE_INT64  dims: [ -1 ] },
+  { name: "attention_mask"  data_type: TYPE_INT64  dims: [ -1 ] }
+]
+output [ { name: "embedding"  data_type: TYPE_FP32  dims: [ 384 ] } ]
+dynamic_batching { max_queue_delay_microseconds: 1000 }
+instance_group [ { count: 1  kind: KIND_CPU } ]
+parameters { key: "intra_op_thread_count" value: { string_value: "4" } }

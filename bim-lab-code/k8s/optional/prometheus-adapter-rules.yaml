@@ -1,0 +1,14 @@
+# Необязательно: значения Helm-чарта prometheus-community/prometheus-adapter. Правило превращает метрику
+# normabim_jobs_queued в custom metric для HPA design (k8s/hpa.yaml).
+#   helm install prometheus-adapter prometheus-community/prometheus-adapter -n monitoring -f this-file.yaml
+rules:
+  custom:
+    - seriesQuery: 'normabim_jobs_queued{namespace!="",pod!=""}'
+      resources:
+        overrides:
+          namespace: {resource: namespace}
+          pod: {resource: pod}
+      name:
+        matches: "normabim_jobs_queued"
+        as: "normabim_jobs_queued"
+      metricsQuery: 'sum(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)'

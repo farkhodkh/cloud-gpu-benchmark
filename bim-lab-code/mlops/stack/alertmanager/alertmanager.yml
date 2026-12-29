@@ -1,0 +1,28 @@
+# Маршрутизация тревог (гл. 22). Дерево route: тревога спускается по маршрутам до первого совпадения.
+# В лабе все receivers — webhook локального приёмника; в продакшене: slack_configs / pagerduty_configs / email_configs.
+# Секреты (URL вебхуков Slack, ключи PagerDuty) — НЕ в этом файле: *_file (api_url_file, routing_key_file)
+# со смонтированным секретом Kubernetes / Docker secret.
+route:
+  receiver: ml-team
+  group_by: [ alertname, model_version ]
+  group_wait: 5s            # сколько ждать «соседей» по группе перед первым уведомлением (продакшен: 30s)
+  group_interval: 10s       # как часто слать обновления группы (продакшен: 5m)
+  repeat_interval: 1h       # напоминание о неразрешённой тревоге
+  routes:
+    - matchers: [ 'severity="critical"' ]
+      receiver: oncall
+      continue: true        # критичное — и дежурному, и команде ML
+    - matchers: [ 'team="ml"' ]
+      receiver: ml-team
+    - matchers: [ 'team="platform"' ]
+      receiver: platform
+inhibit_rules:
+  - source_matchers: [ 'alertname="IntentServiceDown"' ]     # сервис лежит — не засыпать точностью и дрейфом
+    target_matchers: [ 'team="ml"' ]
+receivers:
+  - name: oncall
+    webhook_configs: [ { url: "http://alert-sink:8000/alerts", send_resolved: true } ]
+  - name: ml-team
+    webhook_configs: [ { url: "http://alert-sink:8000/alerts", send_resolved: true } ]
+  - name: platform
+    webhook_configs: [ { url: "http://alert-sink:8000/alerts", send_resolved: true } ]

@@ -1,0 +1,73 @@
+# DVC-конвейер классификатора намерений NormaBIM (гл. 22). Запуск из корня репозитория:
+#   dvc repro                          # выполнить только устаревшие шаги (хеши входов изменились)
+#   dvc exp run -S train.lr=5e-5       # эксперимент с другим параметром, без коммита
+#   dvc exp show / dvc metrics diff / dvc plots show
+# deps — код и данные, от которых зависит шаг; params — ключи params.yaml; outs — выходы в кэше DVC;
+# metrics/plots с cache: false — маленькие JSON/CSV, их версионирует git (видно в ревью и в dvc metrics diff).
+stages:
+  prepare:
+    cmd: python -m mlops.stages.prepare
+    deps:
+      - bimai/data/intents/intents.jsonl
+      - bimai/ds/validate.py
+      - bimai/ds/prepare.py
+      - mlops/stages/prepare.py
+    params:
+      - prepare
+    outs:
+      - runs/ch22/dvc/prepared
+
+  train:
+    cmd: python -m mlops.stages.train
+    deps:
+      - runs/ch22/dvc/prepared
+      - bimai/hf/train.py
+      - bimai/hf/data.py
+      - mlops/stages/train.py
+    params:
+      - train
+    outs:
+      - runs/ch22/dvc/model
+    metrics:
+      - reports/train.json:
+          cache: false
+
+  evaluate:
+    cmd: python -m mlops.stages.evaluate
+    deps:
+      - runs/ch22/dvc/model
+      - runs/ch22/dvc/prepared
+      - mlops/stages/evaluate.py
+      - mlops/behavior.py
+    params:
+      - evaluate
+      - train.max_length
+    metrics:
+      - reports/eval.json:
+          cache: false
+    plots:
+      - reports/plots/confusion.csv:
+          cache: false
+          template: confusion
+          x: actual
+          y: predicted
+      - reports/plots/reliability.csv:
+          cache: false
+          x: confidence
+          y: accuracy
+
+  export:
+    cmd: python -m mlops.stages.export
+    deps:
+      - runs/ch22/dvc/model
+      - runs/ch22/dvc/prepared
+      - mlops/stages/export.py
+      - mlops/drift.py
+    params:
+      - export
+      - train.max_length
+    outs:
+      - runs/ch22/dvc/onnx
+    metrics:
+      - reports/export.json:
+          cache: false

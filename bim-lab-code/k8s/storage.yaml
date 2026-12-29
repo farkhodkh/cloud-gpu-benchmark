@@ -1,0 +1,32 @@
+# Веса моделей — вне образов. vLLM кэширует веса Hugging Face на PVC: перезапуск пода не скачивает 30+ ГБ заново.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vllm-model-cache
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 100Gi
+---
+# ONNX-модель E5 (лаба 11.3) для retrieval. ReadOnlyMany: читают все реплики; заполняется один раз (Job/копированием).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: normabim-models
+spec:
+  accessModes: [ReadOnlyMany]
+  resources:
+    requests:
+      storage: 2Gi
+---
+# Артефакты заданий проектирования. ReadWriteMany нужен, если design-реплик больше одной (NFS, CephFS, EFS).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: normabim-jobs
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 10Gi

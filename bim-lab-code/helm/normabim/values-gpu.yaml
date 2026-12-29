@@ -1,0 +1,23 @@
+# Облачный кластер с GPU NVIDIA (НЕ ЗАПУСКАЛОСЬ в курсе). Нужен NVIDIA GPU Operator: драйвер, Container Toolkit,
+# device plugin (ресурс nvidia.com/gpu), GPU Feature Discovery (метки узлов) и DCGM exporter (метрики GPU).
+intent:
+  replicas: 2
+model:
+  tritonKind: KIND_GPU
+triton:
+  gpu: true
+  resources:
+    requests: { cpu: "2", memory: 8Gi, nvidia.com/gpu: "1" }
+    limits: { memory: 16Gi, nvidia.com/gpu: "1" }
+  nodeSelector: { nvidia.com/gpu.present: "true" }
+  tolerations: [ { key: nvidia.com/gpu, operator: Exists, effect: NoSchedule } ]
+vllm:
+  enabled: true
+  resources:
+    requests: { cpu: "4", memory: 32Gi, nvidia.com/gpu: "1" }
+    limits: { memory: 48Gi, nvidia.com/gpu: "1" }
+  nodeSelector: { nvidia.com/gpu.present: "true" }
+  tolerations: [ { key: nvidia.com/gpu, operator: Exists, effect: NoSchedule } ]
+monitoring:
+  serviceMonitor: true
+  prometheusRule: true

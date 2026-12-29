@@ -1,0 +1,8 @@
+# Маршрутизация версий модели (читает сервис намерений). Меняется через values: model.stableVersion/canaryVersion/canaryWeight.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "normabim.fullname" . }}-routing
+  labels: {{- include "normabim.labels" . | nindent 4 }}
+data:
+  routing.json: {{ include "normabim.routing" . | quote }}

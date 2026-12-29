@@ -1,0 +1,18 @@
+# Токенизатор пар (вопрос, пункт нормы) для cross-encoder реранкера. Python backend, CPU.
+name: "tokenizer_rerank"
+backend: "python"
+max_batch_size: 64                      # ось 0 — пары; Triton добавляет её к dims сам
+input [
+  { name: "QUERY"  data_type: TYPE_STRING  dims: [ 1 ] },
+  { name: "DOC"    data_type: TYPE_STRING  dims: [ 1 ] }
+]
+output [
+  { name: "input_ids"       data_type: TYPE_INT64  dims: [ -1 ] },   # [-1] — длина последовательности
+  { name: "attention_mask"  data_type: TYPE_INT64  dims: [ -1 ] }
+]
+parameters [
+  { key: "MODE"    value: { string_value: "pair" } },
+  { key: "MAX_LEN" value: { string_value: "512" } },
+  { key: "PAD_TO"  value: { string_value: "0" } }     # 0 — до самой длинной пары запроса; 256 — фиксировано
+]
+instance_group [ { count: 2  kind: KIND_CPU } ]       # два процесса-заглушки: токенизация не ждёт друг друга

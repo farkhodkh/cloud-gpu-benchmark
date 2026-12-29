@@ -1,0 +1,24 @@
+{{- if .Values.monitoring.serviceMonitor }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "normabim.fullname" . }}
+  labels: {{- include "normabim.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }} }
+  endpoints:
+    - { port: http, path: /metrics, interval: 15s }       # intent и vLLM
+    - { port: metrics, path: /metrics, interval: 15s }    # Triton nv_inference_*, nv_gpu_*
+# DCGM exporter ставит и описывает ServiceMonitor сам GPU Operator (dcgmExporter.serviceMonitor.enabled=true).
+{{- end }}
+{{- if .Values.monitoring.prometheusRule }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "normabim.fullname" . }}
+  labels: {{- include "normabim.labels" . | nindent 4 }}
+spec:
+{{ .Files.Get "files/rules.yml" | indent 2 }}
+{{- end }}

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: normabim
+description: NormaBIM inference stack (гл. 22) — сервис намерений, Triton (энкодеры), vLLM (LLM), мониторинг
+type: application
+version: 0.22.0          # версия чарта: меняется при изменении шаблонов
+appVersion: "22.0"       # версия приложения по умолчанию (тег образа задаётся values: image.tag)

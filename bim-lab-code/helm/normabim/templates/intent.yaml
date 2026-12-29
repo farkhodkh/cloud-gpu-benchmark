@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "normabim.fullname" . }}-intent
+  labels: {{- include "normabim.labels" . | nindent 4 }}
+    app.kubernetes.io/name: intent
+spec:
+  replicas: {{ .Values.intent.replicas }}
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector:
+    matchLabels: { app.kubernetes.io/name: intent, app.kubernetes.io/instance: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: intent, app.kubernetes.io/instance: {{ .Release.Name }} }
+      annotations:
+        # другой routing.json → другая контрольная сумма → поды перекатываются (subPath не обновляется сам)
+        checksum/routing: {{ include "normabim.routing" . | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: { runAsNonRoot: true, runAsUser: 65534 }
+      containers:
+        - name: intent
+          image: {{ include "normabim.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - { name: BACKEND, value: triton }
+            - { name: TRITON_URL, value: "http://{{ include "normabim.fullname" . }}-triton:8000" }
+            - { name: SERVING_DIR, value: /serving }
+            - { name: ROUTER_THRESHOLD, value: {{ .Values.intent.routerThreshold | quote }} }
+            {{- with .Values.intent.otelEndpoint }}
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
+            {{- end }}
+          ports: [ { name: http, containerPort: 8000 } ]
+          readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          resources: {{- toYaml .Values.intent.resources | nindent 12 }}
+          securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false }
+          volumeMounts:
+            - { name: model-store, mountPath: /serving, readOnly: true }
+            - { name: routing, mountPath: /serving/routing.json, subPath: routing.json, readOnly: true }
+      volumes:
+        - name: model-store
+          persistentVolumeClaim: { claimName: {{ include "normabim.fullname" . }}-model-store }
+        - name: routing
+          configMap: { name: {{ include "normabim.fullname" . }}-routing }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "normabim.fullname" . }}-intent
+  labels: {{- include "normabim.labels" . | nindent 4 }}
+    app.kubernetes.io/name: intent
+spec:
+  selector: { app.kubernetes.io/name: intent, app.kubernetes.io/instance: {{ .Release.Name }} }
+  ports: [ { name: http, port: 80, targetPort: http } ]

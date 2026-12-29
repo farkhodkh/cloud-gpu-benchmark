@@ -1,0 +1,7 @@
+# Скопируйте в terraform.tfvars (НЕ коммитить: *.tfvars в .gitignore) и заполните значениями из консоли Nebius.
+parent_id      = "project-..."
+subnet_id      = "vpcsubnet-..."
+platform       = "<GPU-платформа из документации>"
+preset         = "<пресет: 1 GPU>"
+image_family   = "<семейство образа Ubuntu с драйвером NVIDIA>"
+ssh_public_key = "ssh-ed25519 AAAA... student@mac"

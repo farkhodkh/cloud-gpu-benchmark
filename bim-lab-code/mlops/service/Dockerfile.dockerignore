@@ -1,0 +1,8 @@
+# Контекст сборки — каталог mlops/; в образ идут только сервис и drift.py
+**
+!__init__.py
+!drift.py
+!service/requirements.txt
+!service/__init__.py
+!service/app.py
+!service/alert_sink.py

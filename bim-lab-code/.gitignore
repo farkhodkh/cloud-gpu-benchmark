@@ -1,0 +1,17 @@
+# Результаты лаб и артефакты (воспроизводятся скриптами)
+runs/
+mlruns/
+*.onnx.data
+onnxruntime_profile__*.json
+# Окружения и кэши
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+# Секреты
+.env
+stack.env
+secrets.env
+# Terraform
+.terraform/
+*.tfstate*

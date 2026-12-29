@@ -1,0 +1,45 @@
+# Необязательно (Prometheus Operator). Онлайн-мониторинг качества NormaBIM (гл. 15, лаба 15.4 считает те же
+# величины на Python). Пороги — стартовые; уточняются по базовой линии своего трафика.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: normabim-quality
+  namespace: normabim
+spec:
+  groups:
+    - name: normabim.quality
+      rules:
+        - alert: NormaBIMAnswerLatencyP95High
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(normabim_http_request_duration_seconds_bucket{route="/answer"}[10m]))) > 2
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "p95 /answer выше 2 с"
+        - alert: NormaBIMRefusalRateHigh
+          expr: |
+            sum(rate(normabim_rag_answers_total{outcome="refusal"}[1h])) / sum(rate(normabim_rag_answers_total[1h])) > 0.25
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "Больше 25 % ответов — «в нормах ответа нет»: запросы ушли от корпуса или сломался поиск"
+        - alert: NormaBIMUngroundedAnswers
+          expr: |
+            sum(rate(normabim_rag_answers_total{outcome="ungrounded"}[1h])) / sum(rate(normabim_rag_answers_total[1h])) > 0.02
+          for: 15m
+          labels: {severity: critical}
+          annotations:
+            summary: "Больше 2 % ответов не прошли проверку чисел и ссылок: модель или промпт изменились"
+        - alert: NormaBIMInjectionSpike
+          expr: |
+            sum(rate(normabim_guard_decisions_total{label="injection"}[15m])) * 900 > 10
+          labels: {severity: warning}
+          annotations:
+            summary: "Больше 10 заблокированных инъекций за 15 минут: возможна целенаправленная атака"
+        - alert: NormaBIMJobsFailing
+          expr: |
+            sum(rate(normabim_jobs_total{status="failed"}[30m])) / sum(rate(normabim_jobs_total[30m])) > 0.05
+          for: 15m
+          labels: {severity: critical}
+          annotations:
+            summary: "Больше 5 % заданий проектирования падают"

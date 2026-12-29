@@ -1,0 +1,34 @@
+# Cross-encoder реранкер (cross-encoder/mmarco-mMiniLMv2-L12-H384-v1) в ONNX Runtime backend.
+# Файл 1/model.onnx = runs/ch21/onnx/reranker.fp32.onnx (копирует python -m bimai.trt.triton_repo).
+name: "reranker_onnx"
+backend: "onnxruntime"
+max_batch_size: 64
+input [
+  { name: "input_ids"       data_type: TYPE_INT64  dims: [ -1 ] },
+  { name: "attention_mask"  data_type: TYPE_INT64  dims: [ -1 ] }
+]
+output [ { name: "logits"  data_type: TYPE_FP32  dims: [ 1 ] } ]
+
+# Динамический батчинг: запросы разных клиентов склеиваются по оси 0, если у них совпадают остальные
+# размеры (здесь — длина последовательности). Ждём не дольше 2 мс, предпочитаем батчи 40 и 60 пар.
+dynamic_batching {
+  preferred_batch_size: [ 40, 60 ]
+  max_queue_delay_microseconds: 2000
+}
+instance_group [ { count: 2  kind: KIND_CPU } ]      # две копии модели исполняются параллельно
+
+# Потоки ORT на экземпляр: 2 экземпляра × 4 потока ≈ число ядер контейнера (иначе потоки дерутся)
+parameters { key: "intra_op_thread_count" value: { string_value: "4" } }
+parameters { key: "inter_op_thread_count" value: { string_value: "1" } }
+
+# Прогрев при загрузке: первый запрос не платит за выделение памяти и инициализацию ядер.
+# zero_data: id 0 = <s> — валидный токен; random_data дал бы id вне словаря → ошибка Gather.
+model_warmup [
+  {
+    name: "warmup_20x128"
+    batch_size: 20
+    inputs { key: "input_ids"       value: { data_type: TYPE_INT64  dims: [ 128 ]  zero_data: true } }
+    inputs { key: "attention_mask"  value: { data_type: TYPE_INT64  dims: [ 128 ]  zero_data: true } }
+  }
+]
+version_policy: { latest: { num_versions: 1 } }     # обслуживать только самую новую версию из 1/, 2/, …

@@ -1,0 +1,15 @@
+---
+id: extract_request
+version: 1.0.0
+model: Qwen/Qwen3-0.6B
+params: {temperature: 0.0, max_tokens: 300}
+description: Текст заказчика → JSON ProjectRequest (базовая версия, без примеров).
+changelog:
+  - "1.0.0: просьба вернуть JSON с полями запроса"
+---
+{% block system %}
+Извлеки параметры здания из текста и верни JSON-объект ProjectRequest.
+{% endblock %}
+{% block user %}
+{{ text }}
+{% endblock %}

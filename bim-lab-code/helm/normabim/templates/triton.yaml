@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "normabim.fullname" . }}-triton
+  labels: {{- include "normabim.labels" . | nindent 4 }}
+    app.kubernetes.io/name: triton
+spec:
+  replicas: {{ .Values.triton.replicas }}
+  {{- if .Values.triton.gpu }}
+  strategy: { type: Recreate }        # одна GPU: старый и новый под не поместятся одновременно
+  {{- end }}
+  selector:
+    matchLabels: { app.kubernetes.io/name: triton, app.kubernetes.io/instance: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: triton, app.kubernetes.io/instance: {{ .Release.Name }} }
+    spec:
+      {{- with .Values.triton.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.triton.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: triton
+          image: {{ .Values.triton.image }}
+          # --exit-on-error=false: при первой установке том ещё пуст — Triton стартует и ждёт хук model-sync
+          args: [ "tritonserver", "--model-repository=/serving/triton_repo", "--model-control-mode=explicit",
+                  "--load-model=intent_classifier", "--exit-on-error=false", "--strict-readiness=true", "--metrics-interval-ms=2000" ]
+          ports:
+            - { name: http, containerPort: 8000 }
+            - { name: grpc, containerPort: 8001 }
+            - { name: metrics, containerPort: 8002 }
+          startupProbe: { httpGet: { path: /v2/health/live, port: http }, periodSeconds: 5, failureThreshold: 60 }
+          readinessProbe: { httpGet: { path: /v2/health/ready, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /v2/health/live, port: http }, periodSeconds: 10 }
+          resources: {{- toYaml .Values.triton.resources | nindent 12 }}
+          volumeMounts:
+            - { name: model-store, mountPath: /serving, readOnly: true }
+            - { name: shm, mountPath: /dev/shm }
+      volumes:
+        - name: model-store
+          persistentVolumeClaim: { claimName: {{ include "normabim.fullname" . }}-model-store }
+        - name: shm
+          emptyDir: { medium: Memory, sizeLimit: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "normabim.fullname" . }}-triton
+  labels: {{- include "normabim.labels" . | nindent 4 }}
+    app.kubernetes.io/name: triton
+spec:
+  selector: { app.kubernetes.io/name: triton, app.kubernetes.io/instance: {{ .Release.Name }} }
+  ports:
+    - { name: http, port: 8000, targetPort: http }
+    - { name: grpc, port: 8001, targetPort: grpc }
+    - { name: metrics, port: 8002, targetPort: metrics }

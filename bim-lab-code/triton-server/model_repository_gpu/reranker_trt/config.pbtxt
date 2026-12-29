@@ -1,0 +1,25 @@
+# Реранкер как TensorRT engine (гл. 21, лаба 21.3). ТОЛЬКО GPU NVIDIA. НЕ ЗАПУСКАЛСЯ в курсе.
+# 1/model.plan — engine, собранный ТОЙ ЖЕ сборкой TensorRT, что внутри Triton (26.11 → 11.5.0.61; trtexec из образа Triton),
+# и на той же модели GPU (engine с RTX 4090 на RTX 5090 или A100 не переносится — пересоберите на целевом GPU).
+name: "reranker_trt"
+platform: "tensorrt_plan"
+max_batch_size: 64                       # ≤ max-формы профиля engine (64 × 512)
+input [
+  { name: "input_ids"       data_type: TYPE_INT64  dims: [ -1 ] },
+  { name: "attention_mask"  data_type: TYPE_INT64  dims: [ -1 ] }
+]
+output [ { name: "logits"  data_type: TYPE_FP32  dims: [ 1 ] } ]
+dynamic_batching {
+  preferred_batch_size: [ 40, 60 ]
+  max_queue_delay_microseconds: 1000
+}
+# два экземпляра на GPU 0: пока один копирует данные, другой считает (перекрытие копий и ядер)
+instance_group [ { count: 2  kind: KIND_GPU  gpus: [ 0 ] } ]
+model_warmup [
+  {
+    name: "warmup_20x128"
+    batch_size: 20
+    inputs { key: "input_ids"       value: { data_type: TYPE_INT64  dims: [ 128 ]  zero_data: true } }
+    inputs { key: "attention_mask"  value: { data_type: TYPE_INT64  dims: [ 128 ]  zero_data: true } }
+  }
+]

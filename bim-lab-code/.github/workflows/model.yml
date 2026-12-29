@@ -1,0 +1,82 @@
+# Проверка модели (гл. 22): данные → dvc repro → барьер качества → сравнение с main.
+# Запускается, только если изменились данные, параметры, конвейер или код обучения — переобучение не на каждый PR.
+name: model
+
+on:
+  pull_request:
+    paths:
+      - "bimai/data/intents/*.dvc"
+      - "bimai/ds/**"
+      - "bimai/hf/**"
+      - "mlops/**"
+      - "dvc.yaml"
+      - "dvc.lock"
+      - "params.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write           # OIDC: короткоживущий токен GitHub → роль в облаке для доступа к хранилищу DVC
+
+concurrency:
+  group: model-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_TORCH_BACKEND: cpu
+  HF_HUB_DISABLE_TELEMETRY: "1"
+
+jobs:
+  repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0                                      # нужен origin/main для сравнения метрик
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements/*.txt
+            mlops/requirements-mlops.txt
+      - name: install
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python -r requirements/all.txt -r mlops/requirements-mlops.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: cloud credentials for DVC remote (OIDC, без долгоживущих ключей)
+        if: vars.DVC_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.DVC_ROLE_ARN }}
+          aws-region: ${{ vars.DVC_REGION }}
+      - name: cache Hugging Face
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ runner.os }}-${{ hashFiles('params.yaml') }}
+      - name: dvc pull (данные и кэш шагов; без удалённого хранилища — пересчёт с нуля)
+        run: dvc pull --allow-missing || echo "remote недоступен — считаем всё"
+      - name: dvc repro
+        run: dvc repro
+      - name: метрики против main
+        run: |
+          {
+            echo "### Метрики модели (PR против main)"
+            dvc metrics diff origin/main --md
+            echo "### Параметры"
+            dvc params diff origin/main --md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: quality gate (пороги + не хуже чемпиона из main + барьер гл. 15)
+        run: |
+          CHAMPION_F1=$(git show origin/main:reports/eval.json | python -c "import json,sys; print(json.load(sys.stdin)['test']['macro_f1'])")
+          python -m mlops.gate --champion-f1 "$CHAMPION_F1" --with-ch15 --json reports/gate.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: model-reports
+          path: |
+            reports/
+            dvc.lock

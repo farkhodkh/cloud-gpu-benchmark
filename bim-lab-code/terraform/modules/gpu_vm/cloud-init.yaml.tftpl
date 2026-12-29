@@ -1,0 +1,39 @@
+#cloud-config
+# Образ ВМ провайдера уже содержит драйвер NVIDIA и Docker + NVIDIA Container Toolkit (выбирайте такой образ;
+# проверка — cloud/gpu_preflight.py). Здесь — только наше: пользователь, SSH, образы, автоостановка.
+hostname: ${hostname}
+users:
+  - name: ${ssh_user}
+    groups: [docker, sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - ${ssh_public_key}
+ssh_pwauth: false
+disable_root: true
+write_files:
+  - path: /etc/ssh/sshd_config.d/90-normabim.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin no
+  # автоостановка простаивающего GPU (cloud/idle_shutdown.sh из гл. 00); DRY_RUN=1 — сначала только лог
+  - path: /usr/local/bin/idle_shutdown.sh
+    permissions: "0755"
+    encoding: b64
+    content: ${idle_script_b64}
+  - path: /etc/systemd/system/idle-shutdown.service
+    encoding: b64
+    content: ${idle_unit_b64}
+  - path: /etc/idle-shutdown.env
+    permissions: "0600"
+    content: |
+      PROVIDER=${idle_provider}
+      IDLE_MINUTES=${idle_shutdown_minutes}
+      DRY_RUN=${idle_dry_run ? 1 : 0}
+runcmd:
+  - systemctl restart ssh || systemctl restart sshd
+  - systemctl daemon-reload && systemctl enable --now idle-shutdown
+%{ for img in images ~}
+  - docker pull ${img}
+%{ endfor ~}
+  - nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv > /var/log/normabim-gpu.txt

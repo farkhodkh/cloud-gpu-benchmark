@@ -1,0 +1,16 @@
+# accelerate launch --config_file ch19/cloud/accelerate_2gpu.yaml <скрипт> — НЕ ЗАПУСКАЛСЯ: нужен инстанс с 2 GPU NVIDIA.
+# Сгенерировать свой: `accelerate config` (интерактивно) или `accelerate config default --mixed_precision bf16`.
+# DDP: каждая GPU — отдельный процесс с копией модели; батч per_device × num_processes; градиенты усредняются all-reduce.
+compute_environment: LOCAL_MACHINE
+distributed_type: MULTI_GPU
+mixed_precision: bf16          # CC >= 8.0 (A100, RTX 4090/5090, L4, L40S, H100); на T4/V100 — fp16
+num_machines: 1
+num_processes: 2               # = числу GPU
+machine_rank: 0
+gpu_ids: all
+main_training_function: main
+rdzv_backend: static
+same_network: true
+downcast_bf16: false
+use_cpu: false
+debug: false

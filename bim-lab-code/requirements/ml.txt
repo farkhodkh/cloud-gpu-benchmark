@@ -1,0 +1,13 @@
+# Главы 17–21: данные и классический ML, PyTorch, Hugging Face, ONNX, клиент Triton.
+-r llm.txt
+pandas==3.1.2
+pyarrow==26.0.1
+scikit-learn==1.10.0
+skops==0.16.0
+joblib==1.6.0
+matplotlib==3.11.2
+tensorboard==2.22.0
+evaluate==0.4.6
+torchao==0.18.0
+onnxscript==0.7.2
+tritonclient[http,grpc]==2.75.0

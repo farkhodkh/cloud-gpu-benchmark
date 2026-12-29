@@ -1,0 +1,37 @@
+# Надстройка над compose.yaml для облачной VM с GPU NVIDIA (НЕ ЗАПУСКАЛОСЬ в курсе: нужен GPU NVIDIA).
+#   docker compose -f mlops/stack/compose.yaml -f mlops/stack/compose.gpu.yaml up -d
+#   docker compose -f mlops/stack/compose.yaml -f mlops/stack/compose.gpu.yaml --profile llm up -d   # + vLLM
+# Перед запуском: python -m mlops.deploy --serving runs/ch22/serving --kind KIND_GPU ... (config.pbtxt на GPU).
+services:
+  triton:
+    deploy:
+      resources:
+        reservations:
+          devices: [ { driver: nvidia, count: 1, capabilities: [ gpu ] } ]
+    shm_size: 1g
+
+  dcgm-exporter:                       # метрики GPU: DCGM_FI_DEV_GPU_UTIL, FB_USED/FREE, POWER_USAGE, GPU_TEMP …
+    image: nvcr.io/nvidia/k8s/dcgm-exporter:4.5.2-4.8.1-ubuntu22.04
+    cap_add: [ SYS_ADMIN ]             # профилирующие метрики DCGM (DCGM_FI_PROF_*) требуют SYS_ADMIN
+    deploy:
+      resources:
+        reservations:
+          devices: [ { driver: nvidia, count: all, capabilities: [ gpu ] } ]
+    ports: [ "127.0.0.1:9400:9400" ]
+
+  vllm:                                # LLM NormaBIM (гл. 11/14); отдельный профиль: на 24 ГБ вместе с Triton тесно
+    profiles: [ llm ]
+    image: vllm/vllm-openai:v0.35.0
+    command: >
+      --model Qwen/Qwen3-8B --served-model-name Qwen/Qwen3-8B
+      --max-model-len 16384 --gpu-memory-utilization 0.80 --enable-prefix-caching
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - ${HF_HOME:-~/.cache/huggingface}:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices: [ { driver: nvidia, count: 1, capabilities: [ gpu ] } ]
+    ports: [ "127.0.0.1:8000:8000" ]            # снаружи — только через ssh -L

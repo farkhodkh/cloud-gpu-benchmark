@@ -1,0 +1,28 @@
+# Ансамбль для GPU: тот же токенизатор (CPU, Python) → TensorRT engine. Контракт как у `rerank`.
+name: "rerank_trt"
+platform: "ensemble"
+max_batch_size: 64
+input [
+  { name: "QUERY"  data_type: TYPE_STRING  dims: [ 1 ] },
+  { name: "DOC"    data_type: TYPE_STRING  dims: [ 1 ] }
+]
+output [ { name: "SCORE"  data_type: TYPE_FP32  dims: [ 1 ] } ]
+ensemble_scheduling {
+  step [
+    {
+      model_name: "tokenizer_rerank"
+      model_version: -1
+      input_map  { key: "QUERY"  value: "QUERY" }
+      input_map  { key: "DOC"    value: "DOC" }
+      output_map { key: "input_ids"       value: "ids" }
+      output_map { key: "attention_mask"  value: "mask" }
+    },
+    {
+      model_name: "reranker_trt"
+      model_version: -1
+      input_map  { key: "input_ids"       value: "ids" }
+      input_map  { key: "attention_mask"  value: "mask" }
+      output_map { key: "logits"  value: "SCORE" }
+    }
+  ]
+}

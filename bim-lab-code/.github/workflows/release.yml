@@ -1,0 +1,200 @@
+# Выпуск NormaBIM (гл. 22): образ → GHCR, модель → реестр MLflow (challenger), выкатка с ручным одобрением, откат.
+#   тег v1.2.3            → сборка образа, SBOM и скан, регистрация модели, staging, затем production (после одобрения)
+#   workflow_dispatch     → action=rollback, model_version=N: перевесить champion на N и передеплоить
+# Окружения staging/production и обязательные ревьюеры настраиваются в Settings → Environments репозитория.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "release | rollback"
+        type: choice
+        options: [release, rollback]
+        default: release
+      model_version:
+        description: "версия модели в реестре для отката (rollback)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/normabim-intent
+  UV_TORCH_BACKEND: cpu
+
+jobs:
+  build:
+    if: github.event_name == 'push' || inputs.action == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write                 # push в GHCR встроенным GITHUB_TOKEN, без личных токенов
+      id-token: write                 # подпись/аттестация происхождения (provenance)
+      attestations: write
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=short
+      - id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: mlops
+          file: mlops/service/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            IMAGE_TAG=${{ steps.meta.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          sbom: true                  # SBOM (список пакетов образа) как аттестация рядом с образом
+          provenance: mode=max        # как, где и из какого коммита собран образ
+      - name: vulnerability scan (HIGH/CRITICAL с исправлением → провал)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  register-model:
+    if: github.event_name == 'push' || inputs.action == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      model_version: ${{ steps.reg.outputs.model_version }}
+    env:
+      MLFLOW_TRACKING_URI: ${{ vars.MLFLOW_TRACKING_URI }}
+      MLFLOW_TRACKING_TOKEN: ${{ secrets.MLFLOW_TRACKING_TOKEN }}   # секрет репозитория/окружения, не в коде
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements/*.txt
+            mlops/requirements-mlops.txt
+      - run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python -r requirements/all.txt -r mlops/requirements-mlops.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.DVC_ROLE_ARN }}
+          aws-region: ${{ vars.DVC_REGION }}
+      - name: артефакты этого коммита из DVC (без переобучения)
+        run: dvc pull runs/ch22/dvc/onnx bimai/data/intents/intents.jsonl.dvc
+      - name: барьер ещё раз на собранном пакете
+        run: python -m mlops.gate
+      - id: reg
+        name: регистрация challenger
+        run: |
+          V=$(python -m mlops.tracking publish --bundle runs/ch22/dvc/onnx --alias challenger \
+                --tag "release=${GITHUB_REF_NAME}" --tag "git_commit=${GITHUB_SHA}" --quiet)
+          echo "model_version=$V" >> "$GITHUB_OUTPUT"
+
+  deploy-staging:
+    needs: [build, register-model]
+    runs-on: ubuntu-24.04
+    environment: staging
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.3
+      - name: kubeconfig (секрет окружения; лучше — OIDC к managed Kubernetes провайдера)
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+      - name: helm upgrade (canary 10 % на challenger)
+        run: |
+          helm upgrade --install normabim helm/normabim -n normabim --create-namespace \
+            -f helm/normabim/values-gpu.yaml \
+            --set image.tag=${{ needs.build.outputs.version }} \
+            --set model.stableVersion=${{ vars.CHAMPION_VERSION }} \
+            --set model.canaryVersion=${{ needs.register-model.outputs.model_version }} \
+            --set model.canaryWeight=0.1 \
+            --atomic --wait --timeout 15m
+
+  deploy-production:
+    needs: [build, register-model, deploy-staging]
+    runs-on: ubuntu-24.04
+    environment: production           # ручное одобрение ревьюером (Settings → Environments → Required reviewers)
+    env:
+      MLFLOW_TRACKING_URI: ${{ vars.MLFLOW_TRACKING_URI }}
+      MLFLOW_TRACKING_TOKEN: ${{ secrets.MLFLOW_TRACKING_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.3
+      - run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+      - name: promote challenger → champion, 100 % трафика
+        run: |
+          uv venv .venv && uv pip install --python .venv/bin/python "mlflow==3.19.0"
+          V=${{ needs.register-model.outputs.model_version }}
+          .venv/bin/python -m mlops.tracking alias --version "$V" --alias champion
+          helm upgrade normabim helm/normabim -n normabim --reuse-values \
+            --set model.stableVersion="$V" --set model.canaryVersion="" --set model.canaryWeight=0 \
+            --atomic --wait --timeout 15m
+
+  rollback:
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'rollback'
+    runs-on: ubuntu-24.04
+    environment: production
+    env:
+      MLFLOW_TRACKING_URI: ${{ vars.MLFLOW_TRACKING_URI }}
+      MLFLOW_TRACKING_TOKEN: ${{ secrets.MLFLOW_TRACKING_TOKEN }}
+      TARGET: ${{ inputs.model_version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.3
+      - run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+      - name: alias champion → прошлая версия, Helm — на неё же
+        run: |
+          test -n "$TARGET" || { echo "укажите model_version"; exit 1; }
+          uv venv .venv && uv pip install --python .venv/bin/python "mlflow==3.19.0"
+          .venv/bin/python -m mlops.tracking alias --version "$TARGET" --alias champion
+          helm upgrade normabim helm/normabim -n normabim --reuse-values \
+            --set model.stableVersion="$TARGET" --set model.canaryVersion="" --set model.canaryWeight=0 \
+            --atomic --wait --timeout 15m
+          helm history normabim -n normabim --max 5

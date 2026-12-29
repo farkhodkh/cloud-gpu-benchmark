@@ -1,0 +1,8 @@
+# ch11/nvidia/trtllm_config.yaml — НЕ ЗАПУСКАЛСЯ в этом курсе: нужен GPU NVIDIA.
+# Опции LLM API для trtllm-serve (--config trtllm_config.yaml), бэкенд PyTorch.
+kv_cache_config:
+  dtype: fp8                    # KV-cache в FP8 (Hopper/Ada/Blackwell)
+  free_gpu_memory_fraction: 0.85
+  enable_block_reuse: true      # переиспользование блоков KV = prefix caching
+max_batch_size: 64
+max_num_tokens: 8192

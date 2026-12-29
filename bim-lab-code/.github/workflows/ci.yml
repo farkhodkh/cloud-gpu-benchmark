@@ -1,0 +1,70 @@
+# CI NormaBIM (гл. 22): каждый PR и push в main — линтер, модульные и интеграционные тесты без GPU и без сети к LLM.
+# Длинные и дорогие проверки модели — в model.yml (только когда меняются данные/модель).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read            # минимум прав по умолчанию; задания добавляют, что им нужно
+
+concurrency:                # новый push в ту же ветку отменяет устаревший прогон
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_TORCH_BACKEND: cpu     # PyTorch без CUDA-колёс: в 5–10 раз меньше скачивания на CPU-раннере
+  HF_HUB_DISABLE_TELEMETRY: "1"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+      # --isolated: только правила из командной строки (локальные ~/.config/ruff не влияют — одинаково на Mac и в CI).
+      # Строгий набор — для кода MLOps; код глав 01–21 подключайте к линтеру постепенно («храповик»), не одним PR.
+      - name: ruff
+        run: uvx ruff@0.17.8 check --isolated --select E4,E7,E9,F,I mlops ch22 tests/test_mlops.py
+      - name: actionlint (проверка самих workflow)
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color
+
+  tests:
+    runs-on: ubuntu-24.04
+    needs: lint
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+          enable-cache: true                                  # кэш скачанных колёс uv между прогонами
+          cache-dependency-glob: |
+            requirements/*.txt
+            mlops/requirements-mlops.txt
+      - name: install
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python -r requirements/all.txt -r mlops/requirements-mlops.txt -r mlops/service/requirements.txt
+      - name: cache Hugging Face (закреплённые ревизии → ключ не протухает)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ runner.os }}-${{ hashFiles('bimai/hf/__init__.py', 'bimai/embed.py') }}
+      - name: unit + behavioral + integration (TestClient, ORT)
+        run: .venv/bin/python -m pytest -q tests --junitxml=reports/junit.xml
+      - name: system quality gate (гл. 15)
+        run: .venv/bin/python ch15/lab15_2_regression_gate.py --ci
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: junit
+          path: reports/junit.xml

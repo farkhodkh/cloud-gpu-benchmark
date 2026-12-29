@@ -1,0 +1,21 @@
+# Необязательно: разделение одной GPU по времени (time-slicing) через NVIDIA GPU Operator.
+# Узел объявит 4 «nvidia.com/gpu» на каждую физическую карту. Изоляции памяти НЕТ: поды делят VRAM и могут
+# вытеснить друг друга (OOM). Для изоляции — MIG (A100/H100/H200/B200): нарезка карты на аппаратные части.
+#   kubectl create -n gpu-operator -f gpu-time-slicing.yaml
+#   kubectl patch clusterpolicies.nvidia.com/cluster-policy -n gpu-operator --type merge \
+#     -p '{"spec": {"devicePlugin": {"config": {"name": "time-slicing-config", "default": "any"}}}}'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: time-slicing-config
+  namespace: gpu-operator
+data:
+  any: |-
+    version: v1
+    flags:
+      migStrategy: none
+    sharing:
+      timeSlicing:
+        resources:
+        - name: nvidia.com/gpu
+          replicas: 4

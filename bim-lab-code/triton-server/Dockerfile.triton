@@ -1,0 +1,9 @@
+# syntax=docker/dockerfile:1
+# Triton Inference Server + библиотека tokenizers для Python backend (гл. 20).
+# Базовый образ мультиархитектурный (amd64 + arm64): на Mac (Docker Desktop, arm64) работает БЕЗ GPU —
+# бэкенды ONNX Runtime и Python на CPU. На облачном GPU — тот же образ с --gpus all.
+#   docker build -f triton-server/Dockerfile.triton -t normabim-triton:26.11 triton-server
+ARG TRITON_TAG=26.11-py3
+FROM nvcr.io/nvidia/tritonserver:${TRITON_TAG}
+# системный Python 3.12 Ubuntu 24.04 помечен как externally-managed (PEP 668) — разрешаем явно
+RUN pip install --no-cache-dir --break-system-packages "tokenizers==0.23.3"

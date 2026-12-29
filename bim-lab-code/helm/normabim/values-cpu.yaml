@@ -1,0 +1,7 @@
+# Локальный кластер без GPU (kind/k3d): одна реплика всего, Triton на CPU, без vLLM.
+intent:
+  replicas: 1
+model:
+  tritonKind: KIND_CPU
+modelStore:
+  accessMode: ReadWriteOnce     # на одном узле kind/k3d хватает RWO (local-path)

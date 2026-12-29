@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1
+# cloud/Dockerfile.cuda-pytorch — воспроизводимое окружение GPU-лаб курса (PyTorch + HF + PEFT/TRL + bitsandbytes
+# + ONNX Runtime GPU + JupyterLab). НЕ СОБИРАЛСЯ и не запускался в курсе на GPU: образ только amd64,
+# нужен облачный инстанс NVIDIA. Теги проверены в реестрах 2026-12-22.
+#
+# База закреплена ТОЧНЫМ тегом: PyTorch 2.16.0 + CUDA 13.5 + cuDNN 9 (Docker Hub pytorch/pytorch).
+# CUDA runtime лежит в образе; от хоста нужен только драйвер (CUDA 13.x: >= 580, рекомендуется R620+ для 13.5)
+# и NVIDIA Container Toolkit. Альтернатива — NGC: --build-arg BASE=nvcr.io/nvidia/pytorch:26.11-py3
+# (CUDA 13.5.0, PyTorch 2.15.0a0, TensorRT 11.5 — по Frameworks Support Matrix).
+#
+#   docker build -f cloud/Dockerfile.cuda-pytorch -t normabim-gpu-lab:2.16-cu135 .
+#   docker run --rm -it --gpus all --ipc=host -p 127.0.0.1:8888:8888 \
+#     -v "$PWD":/workspace/bim-lab -v /workspace/hf:/workspace/hf normabim-gpu-lab:2.16-cu135
+ARG BASE=pytorch/pytorch:2.16.0-cuda13.5-cudnn9-runtime
+FROM ${BASE}
+
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONUNBUFFERED=1 \
+    HF_HOME=/workspace/hf \
+    NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+COPY requirements/ /tmp/requirements/
+# torch==2.16.0 из llm.txt уже удовлетворён базой — pip его не переустанавливает (проверьте в логе сборки).
+# onnxruntime (CPU) из llm.txt заменяем на onnxruntime-gpu той же версии: с 1.27 колёса PyPI собраны под CUDA 13.
+RUN pip install -r /tmp/requirements/llm.txt \
+ && pip uninstall -y onnxruntime \
+ && pip install onnxruntime-gpu==1.32.0 bitsandbytes==0.51.0 jupyterlab==4.7.0 \
+ && python -c "import torch; assert torch.__version__.startswith('2.16.0'), torch.__version__"
+
+WORKDIR /workspace/bim-lab
+EXPOSE 8888
+# Jupyter слушает 0.0.0.0 ВНУТРИ контейнера, а наружу порт публикуется только на 127.0.0.1 хоста (-p 127.0.0.1:…)
+# и попадает на Mac через SSH-туннель. Токен Jupyter оставляем включённым.
+CMD ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser", "--allow-root"]

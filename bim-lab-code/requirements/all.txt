@@ -1,0 +1,4 @@
+# Всё, что запускалось в курсе на CPU/MPS (главы 01–22).
+-r services.txt
+-r ml.txt
+-r ../mlops/requirements-mlops.txt

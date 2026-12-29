@@ -1,0 +1,118 @@
+# NormaBIM: сервисы в Docker Compose (гл. 14). Запуск из корня bim-lab-code:
+#
+#   CPU (ноутбук, проверено на Mac M4 Pro):
+#     docker compose -f docker/compose.yaml --profile cpu up -d --build
+#     python ch14/lab14_2_compose_smoke.py
+#     docker compose -f docker/compose.yaml --profile cpu down          # тома: добавьте -v, чтобы удалить и их
+#
+#   GPU NVIDIA (НЕ ЗАПУСКАЛОСЬ в курсе): vLLM + те же сервисы, LLM_BACKEND=openai → http://vllm:8000/v1
+#     docker compose -f docker/compose.yaml --env-file docker/gpu.env --profile gpu up -d --build
+#
+# Секреты (HF_TOKEN, OPENAI_API_KEY) — только через переменные окружения / файл .env вне git, не в этом файле.
+name: normabim
+
+x-api: &api
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.cpu
+  image: normabim-api:cpu
+  profiles: [cpu, gpu]
+  restart: unless-stopped
+  environment: &api-env
+    LLM_BACKEND: ${LLM_BACKEND:-fake}
+    OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+    LLM_MODEL: ${LLM_MODEL:-Qwen/Qwen3-0.6B}
+    SPEC_MODE: ${SPEC_MODE:-auto}
+    LOG_LEVEL: INFO
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.4
+    profiles: [cpu, gpu]
+    volumes:
+      - qdrant-data:/qdrant/storage
+    ports:
+      - "127.0.0.1:6333:6333"          # только localhost: наружу векторную БД не открываем
+
+  retrieval:
+    <<: *api
+    environment:
+      <<: *api-env
+      SERVICES: retrieval
+      SERVICE_NAME: retrieval
+      RETRIEVER: ${RETRIEVER:-hybrid-onnx}
+      ONNX_MODEL_PATH: /models/e5-small.int8.onnx
+      QDRANT_URL: http://qdrant:6333
+    volumes:
+      - ${ONNX_DIR:-../runs/ch11/onnx}:/models:ro    # веса вне образа: модель из лабы 11.3, только чтение
+      - emb-cache:/app/runs/cache                   # кэш эмбеддингов корпуса переживает перезапуск
+    depends_on: [qdrant]
+
+  parser:
+    <<: *api
+    environment:
+      <<: *api-env
+      SERVICES: parser
+      SERVICE_NAME: parser
+
+  design:
+    <<: *api
+    environment:
+      <<: *api-env
+      SERVICES: design
+      SERVICE_NAME: design
+      RETRIEVAL_URL: http://retrieval:8000          # поиск — через HTTP у retrieval (RemoteRetriever)
+      DESIGN_WORKERS: "2"
+      JOBS_DIR: /data/jobs
+    volumes:
+      - jobs:/data/jobs
+    depends_on:
+      retrieval:
+        condition: service_healthy
+      vllm:
+        condition: service_healthy
+        required: false                             # в профиле cpu сервиса vllm нет — это не ошибка
+
+  gateway:
+    <<: *api
+    command: ["sh", "-c", "exec uvicorn bimai.services.gateway:app --host 0.0.0.0 --port 8000"]
+    environment:
+      RETRIEVAL_URL: http://retrieval:8000
+      PARSER_URL: http://parser:8000
+      DESIGN_URL: http://design:8000
+    ports:
+      - "8080:8000"
+    depends_on: [retrieval, parser, design]
+
+  # ---------------------------------------------------------------- только профиль gpu (НЕ ЗАПУСКАЛОСЬ)
+  vllm:
+    image: vllm/vllm-openai:${VLLM_TAG:-latest}     # в продакшене закрепите конкретную версию
+    profiles: [gpu]
+    command: ["--model", "${LLM_MODEL:-Qwen/Qwen3-0.6B}", "--served-model-name", "${LLM_MODEL:-Qwen/Qwen3-0.6B}",
+              "--max-model-len", "${VLLM_MAX_LEN:-16384}", "--gpu-memory-utilization", "0.90",
+              "--enable-prefix-caching"]
+    ipc: host                                       # общая память для тензорного параллелизма (документация vLLM)
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - ${HF_CACHE:-~/.cache/huggingface}:/root/.cache/huggingface   # веса скачиваются один раз, вне образа
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 300s                            # загрузка весов и прогрев CUDA-графов — минуты
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  qdrant-data:
+  emb-cache:
+  jobs:

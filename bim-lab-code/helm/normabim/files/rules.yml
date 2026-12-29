@@ -1,0 +1,77 @@
+# Правила записи (recording) и тревоги (alerting) для классификатора намерений NormaBIM (гл. 22).
+# Окна [1m] и for: 30s — для лабы; в продакшене типично [5m] и for: 5–15m (меньше ложных тревог).
+groups:
+  - name: intent-recording
+    rules:
+      - record: intent:requests:rate1m
+        expr: sum by (model_version) (rate(intent_requests_total[1m]))
+      - record: intent:online_accuracy:ratio_rate1m
+        expr: |
+          sum by (model_version) (rate(intent_feedback_total{outcome="correct"}[1m]))
+          /
+          sum by (model_version) (rate(intent_feedback_total[1m]))
+      - record: intent:low_confidence:ratio_rate1m
+        expr: |
+          sum by (model_version) (rate(intent_low_confidence_total[1m]))
+          /
+          sum by (model_version) (rate(intent_requests_total[1m]))
+      - record: intent:latency_p95:rate1m
+        expr: histogram_quantile(0.95, sum by (le) (rate(intent_request_seconds_bucket[1m])))
+      - record: triton:compute_ms:avg1m
+        expr: |
+          sum by (model, version) (rate(nv_inference_compute_infer_duration_us[1m]))
+          / sum by (model, version) (rate(nv_inference_exec_count[1m])) / 1000
+
+  - name: intent-alerts
+    rules:
+      - alert: IntentOnlineAccuracyLow
+        # дрейф концепции / плохая выкатка: точность по отложенным меткам; условие на объём меток — не тревожить по 2 отзывам
+        expr: |
+          intent:online_accuracy:ratio_rate1m < 0.75
+          and on (model_version)
+          sum by (model_version) (rate(intent_feedback_total[1m])) > 0.2
+        for: 30s
+        labels: { severity: critical, team: ml }
+        annotations:
+          summary: "Онлайн-точность модели v{{ $labels.model_version }} = {{ $value | humanizePercentage }}"
+          runbook: "Сравнить с чемпионом; откат: python -m mlops.tracking alias --version <прошлая> --alias champion && python -m mlops.deploy"
+      - alert: IntentInputDriftHigh
+        expr: max by (feature) (intent_input_drift_psi) > 0.25
+        for: 30s
+        labels: { severity: warning, team: ml }
+        annotations:
+          summary: "Дрейф входа: PSI({{ $labels.feature }}) = {{ $value | printf \"%.2f\" }}"
+          runbook: "Посмотреть примеры окна, офлайн-отчёт mlops.drift (KS, MMD, доменный AUC); решить: дообучение или правило"
+      - alert: IntentLowConfidenceHigh
+        expr: intent:low_confidence:ratio_rate1m > 0.5
+        for: 1m
+        labels: { severity: warning, team: ml }
+        annotations:
+          summary: "v{{ $labels.model_version }}: {{ $value | humanizePercentage }} запросов ниже порога → дорогой LLM-разбор"
+      - alert: IntentLatencyP95High
+        expr: intent:latency_p95:rate1m > 0.5
+        for: 2m
+        labels: { severity: warning, team: platform }
+        annotations:
+          summary: "p95 /classify = {{ $value | humanizeDuration }}"
+      - alert: IntentServiceDown
+        expr: up{job=~"intent|triton"} == 0
+        for: 30s
+        labels: { severity: critical, team: platform }
+        annotations:
+          summary: "{{ $labels.job }} не отвечает на /metrics"
+
+  - name: gpu-alerts                  # срабатывают только на GPU-стенде (метрики DCGM exporter)
+    rules:
+      - alert: GPUMemoryAlmostFull
+        expr: DCGM_FI_DEV_FB_USED / (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE) > 0.92
+        for: 5m
+        labels: { severity: warning, team: platform }
+        annotations:
+          summary: "GPU {{ $labels.gpu }} ({{ $labels.modelName }}): занято {{ $value | humanizePercentage }} памяти"
+      - alert: GPUIdleWhileBilled
+        expr: avg_over_time(DCGM_FI_DEV_GPU_UTIL[30m]) < 5
+        for: 30m
+        labels: { severity: info, team: platform }
+        annotations:
+          summary: "GPU {{ $labels.gpu }} простаивает 30 мин — инстанс оплачивается зря (гл. 00: idle_shutdown)"

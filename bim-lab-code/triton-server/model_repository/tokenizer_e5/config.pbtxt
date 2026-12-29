@@ -1,0 +1,15 @@
+# Токенизатор текстов для эмбеддера multilingual-e5-small. Префикс «query: » / «passage: » добавляет клиент (шлюз).
+name: "tokenizer_e5"
+backend: "python"
+max_batch_size: 64
+input [ { name: "TEXT"  data_type: TYPE_STRING  dims: [ 1 ] } ]
+output [
+  { name: "input_ids"       data_type: TYPE_INT64  dims: [ -1 ] },
+  { name: "attention_mask"  data_type: TYPE_INT64  dims: [ -1 ] }
+]
+parameters [
+  { key: "MODE"    value: { string_value: "single" } },
+  { key: "MAX_LEN" value: { string_value: "512" } },
+  { key: "PAD_TO"  value: { string_value: "0" } }
+]
+instance_group [ { count: 1  kind: KIND_CPU } ]

@@ -1,0 +1,5 @@
+**
+!requirements/
+!bimai/
+bimai/**/__pycache__
+bimai/**/*.pyc

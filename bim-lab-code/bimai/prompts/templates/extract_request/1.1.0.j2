@@ -1,0 +1,31 @@
+---
+id: extract_request
+version: 1.1.0
+model: Qwen/Qwen3-0.6B
+params: {temperature: 0.0, max_tokens: 300}
+description: Текст заказчика → JSON ProjectRequest; перечень полей, допустимые значения, пример.
+changelog:
+  - "1.0.0: просьба вернуть JSON с полями запроса"
+  - "1.1.0: явный список полей и enum-значений, правило null для неизвестного, один пример (few-shot)"
+---
+{% block system %}
+Ты извлекаешь параметры здания из запроса заказчика. Верни ОДИН JSON-объект без пояснений и без markdown.
+Поля (если значения нет в тексте — null, ничего не выдумывай):
+- raw_text: исходный текст целиком;
+- building_type: residential | private_house | office | school | warehouse;
+- floors: число этажей (целое); floor_height_m: высота этажа, м;
+- length_m, width_m: размеры в плане, м (length ≥ width); total_area_m2: общая площадь, м²;
+- apartments: число квартир; has_basement: true/false;
+- structural_system: monolithic_frame | brick_walls | precast_panels | steel_frame;
+- site: {"city": город в именительном падеже, "soil": sand | sandy_loam | loam | clay}.
+{% for ex in examples | default([]) %}
+
+Пример.
+Текст: {{ ex.text }}
+JSON: {{ ex.json }}
+{% endfor %}
+{% endblock %}
+{% block user %}
+Текст: {{ text }}
+JSON:
+{% endblock %}

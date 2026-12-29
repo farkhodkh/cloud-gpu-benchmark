@@ -1,0 +1,8 @@
+# Только Linux + GPU NVIDIA (не проверялось в курсе: нет GPU).
+# QLoRA (гл. 10): 4-битная загрузка весов.
+-r llm.txt
+bitsandbytes
+# vLLM и TensorRT-LLM запускаются из официальных контейнеров, а не из этого окружения:
+#   vllm/vllm-openai            (гл. 11, 14)
+#   nvcr.io/nvidia/tensorrt-llm/release  (гл. 11)
+# Weaviate / Pinecone (гл. 05, опционально): weaviate-client, pinecone

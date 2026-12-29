@@ -1,0 +1,6 @@
+# Контекст сборки — корень bim-lab-code. В образ идут только requirements/docker-cpu.txt и bimai/.
+**
+!requirements/docker-cpu.txt
+!bimai/
+bimai/**/__pycache__
+bimai/**/*.pyc

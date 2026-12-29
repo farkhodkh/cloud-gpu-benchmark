@@ -1,0 +1,32 @@
+# Гиперпараметры конвейера классификатора намерений NormaBIM (гл. 22).
+# Их читают DVC (секция params: в dvc.yaml — смена значения перезапускает только зависимые шаги)
+# и сами шаги (mlops.load_params). Эксперимент: dvc exp run -S train.lr=5e-5
+prepare:
+  near_dup_threshold: 0.5      # Жаккар по 3-граммам символов: почти-дубли между сплитами запрещены (гл. 17)
+
+train:
+  model: cointegrated/rubert-tiny2
+  revision: e8ed3b0c8bbf4fb6984c3de043bf7d2f4e5969ae   # закреплённый коммит на Hub (гл. 19), не «main»
+  max_length: 64
+  lr: 0.0001
+  epochs: 8
+  batch_size: 32
+  weight_decay: 0.01
+  warmup_ratio: 0.1
+  patience: 2
+  seed: 19
+
+evaluate:
+  ece_bins: 10
+
+export:
+  opset: 18
+  parity_atol: 0.0001          # max |Δlogit| PyTorch ↔ ONNX Runtime на всём test
+
+gate:                          # барьер качества (mlops/gate.py); пороги — решение команды, а не модели
+  min_macro_f1: 0.90           # регрессионный порог из гл. 19
+  min_hand_accuracy: 0.88      # срез «живые фразы людей»
+  min_class_f1: 0.75           # ни один класс не проваливается
+  max_ece: 0.10
+  min_behavior_pass: 0.85      # доля пройденных поведенческих тестов
+  max_drop_vs_champion: 0.01   # претендент не хуже чемпиона больше чем на 1 пункт macro-F1

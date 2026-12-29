@@ -1,0 +1,24 @@
+# Ансамбль эмбеддера: TEXT («query: …» / «passage: …») → токенизатор → e5 ONNX → EMBEDDING [384].
+name: "embed_e5"
+platform: "ensemble"
+max_batch_size: 64
+input  [ { name: "TEXT"  data_type: TYPE_STRING  dims: [ 1 ] } ]
+output [ { name: "EMBEDDING"  data_type: TYPE_FP32  dims: [ 384 ] } ]
+ensemble_scheduling {
+  step [
+    {
+      model_name: "tokenizer_e5"
+      model_version: -1
+      input_map  { key: "TEXT"  value: "TEXT" }
+      output_map { key: "input_ids"       value: "ids" }
+      output_map { key: "attention_mask"  value: "mask" }
+    },
+    {
+      model_name: "e5_onnx"
+      model_version: -1
+      input_map  { key: "input_ids"       value: "ids" }
+      input_map  { key: "attention_mask"  value: "mask" }
+      output_map { key: "embedding"  value: "EMBEDDING" }
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+# Автомасштабирование (HorizontalPodAutoscaler, autoscaling/v2).
+# retrieval: по CPU (нужен metrics-server). design: по длине очереди заданий — своя метрика Prometheus
+# normabim_jobs_queued; её в API custom.metrics.k8s.io отдаёт prometheus-adapter (правило — в optional/).
+# vLLM масштабируют по vllm:num_requests_waiting (очередь движка), а не по CPU — см. optional/keda-vllm.yaml.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: retrieval
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: retrieval
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: design
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: design
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+    - type: Pods
+      pods:
+        metric:
+          name: normabim_jobs_queued
+        target:
+          type: AverageValue
+          averageValue: "2"            # больше 2 заданий в очереди на под — добавить под
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300  # не убирать поды сразу: задания длинные

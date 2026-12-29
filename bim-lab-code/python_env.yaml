@@ -1,0 +1,6 @@
+# Окружение для `mlflow run . --env-manager virtualenv|uv` (в лабе — --env-manager local, venv курса).
+python: "3.12"
+build_dependencies:
+  - pip
+dependencies:
+  - -r requirements/all.txt

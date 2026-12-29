@@ -1,0 +1,25 @@
+# Надстройка для облачного GPU NVIDIA (НЕ ЗАПУСКАЛАСЬ в курсе): GPU в контейнер Triton + второй репозиторий
+# с TensorRT engine (собран trtexec из образа самого Triton: TensorRT 11.5.0.61 ≠ 11.5.0.46 в tensorrt:26.11-py3).
+services:
+  triton:
+    command: >
+      tritonserver --model-repository=/models --model-repository=/models_gpu
+                   --strict-readiness=true --metrics-interval-ms=2000
+    volumes:
+      - ./model_repository:/models:ro
+      - ./model_repository_gpu:/models_gpu:ro
+      - trt_cache:/models_cache
+    deploy:
+      resources:
+        reservations:
+          devices: [ { driver: nvidia, count: 1, capabilities: [ gpu ] } ]
+  dcgm-exporter:                       # метрики GPU (утилизация SM, память, мощность) для Prometheus
+    image: nvcr.io/nvidia/k8s/dcgm-exporter:4.5.2-4.8.1-ubuntu22.04
+    cap_add: [ SYS_ADMIN ]
+    ports: [ "9400:9400" ]
+    deploy:
+      resources:
+        reservations:
+          devices: [ { driver: nvidia, count: all, capabilities: [ gpu ] } ]
+volumes:
+  trt_cache: {}

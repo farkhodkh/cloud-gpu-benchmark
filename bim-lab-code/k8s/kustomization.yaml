@@ -1,0 +1,23 @@
+# NormaBIM в Kubernetes (гл. 14). НЕ РАЗВОРАЧИВАЛОСЬ в курсе (нет кластера с GPU NVIDIA); манифесты проверены
+# лабой 14.3: kubectl kustomize + структурные проверки.
+#   kubectl kustomize k8s/                  # собрать итоговый YAML
+#   kubectl apply -k k8s/                   # развернуть (нужен кластер с NVIDIA GPU Operator)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: normabim
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: normabim
+resources:
+  - namespace.yaml
+  - config.yaml
+  - secret.example.yaml
+  - storage.yaml
+  - vllm.yaml
+  - api.yaml
+  - hpa.yaml
+  - networkpolicy.yaml
+images:
+  - name: normabim-api
+    newName: registry.example.com/normabim/api      # ваш реестр образов
+    newTag: "1.0.0"

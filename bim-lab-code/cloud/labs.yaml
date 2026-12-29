@@ -1,0 +1,180 @@
+# GPU-лабы курса для расчёта бюджета (cloud/cost_calc.py).
+# Как добавить лабу: скопируйте блок, поменяйте id/chapter/title, классы GPU (ключи из prices.yaml → gpu_classes),
+# часы и образ. status: ready — блок Cloud GPU Setup уже в главе; placeholder — оценка, уточнит автор главы.
+# hours — время аренды с запасом на загрузку образа и весов (а не только время выполнения скрипта).
+# volume_gb — постоянный том (кэш HF, артефакты); 0 — не нужен.
+# needs_vm: true — лабе нужен Docker/Compose/Kubernetes на хосте: провайдеры с vm_capable: false пропускаются.
+labs:
+  - id: "01.1"
+    chapter: 1
+    title: "Проверка стенда на облачном GPU (gpu_preflight + lab01_1_env_check)"
+    gpu_min: RTX4090
+    gpu_rec: RTX4090
+    vram_min_gib: 8
+    hours: 0.5
+    volume_gb: 0
+    image: "pytorch/pytorch:2.16.0-cuda13.5-cudnn9-runtime"
+    optional: true
+    status: ready
+
+  - id: "05.gpu"
+    chapter: 5
+    title: "faiss-gpu / cuVS CAGRA: перенос индекса на GPU (по желанию)"
+    gpu_min: RTX4090
+    gpu_rec: RTX4090
+    vram_min_gib: 8
+    hours: 1.0
+    volume_gb: 0
+    image: "pytorch/pytorch:2.16.0-cuda13.5-cudnn9-devel"
+    optional: true
+    status: ready
+
+  - id: "10.3"
+    chapter: 10
+    title: "QLoRA Qwen3-8B (NF4 + bf16), слияние, multi-LoRA в vLLM"
+    gpu_min: RTX4090
+    gpu_rec: RTX5090
+    vram_min_gib: 16
+    hours: 3.0
+    volume_gb: 50
+    image: "pytorch/pytorch:2.16.0-cuda13.5-cudnn9-devel; vllm/vllm-openai:v0.35.0"
+    optional: false
+    status: ready
+
+  - id: "11.4"
+    chapter: 11
+    title: "vLLM и TensorRT-LLM: FP8-сервер Qwen3-8B, нагрузочный тест bench.py"
+    gpu_min: RTX4090
+    gpu_rec: RTX5090
+    vram_min_gib: 24
+    hours: 3.0
+    volume_gb: 60
+    image: "vllm/vllm-openai:v0.35.0; nvcr.io/nvidia/tensorrt-llm/release:1.3.0"
+    optional: false
+    status: ready
+
+  - id: "14.2-gpu"
+    chapter: 14
+    title: "Compose-профиль gpu: сервисы NormaBIM + vLLM"
+    gpu_min: RTX4090
+    gpu_rec: L40S
+    vram_min_gib: 24
+    hours: 2.0
+    volume_gb: 40
+    image: "vllm/vllm-openai:v0.35.0 + normabim-api (сборка из docker/)"
+    needs_vm: true             # Docker Compose: нужен VM-провайдер, под Runpod не подходит
+    optional: false
+    status: ready
+
+  - id: "14.3-k8s"
+    chapter: 14
+    title: "Kubernetes с GPU: k3s + GPU Operator на одной VM или Managed Kubernetes"
+    gpu_min: L4
+    gpu_rec: L40S
+    vram_min_gib: 24
+    hours: 3.0
+    volume_gb: 40
+    image: "vllm/vllm-openai:v0.35.0 (k8s/vllm.yaml)"
+    needs_vm: true             # k3s / GPU Operator: VM или Managed Kubernetes
+    optional: true
+    status: ready
+
+  # ---- главы 17–22: заполняют авторы глав (оценки ниже — заглушки, их можно править)
+  - id: "18.4"
+    chapter: 18
+    title: "PyTorch на CUDA: лабы 18.2/18.4/18.5 — FP32 vs BF16/FP16 (AMP), VRAM, скорость, профиль"
+    gpu_min: RTX4090
+    gpu_rec: RTX4090
+    vram_min_gib: 8              # Transformer large ~20M параметров, батч 32×128: пик порядка сотен МиБ — с запасом
+    hours: 1.0                   # старт пода + sync + prepare + 3 скрипта по 5–10 мин + забор runs/ch18
+    volume_gb: 0                 # артефакты < 100 МБ; e5-small (~0.5 ГБ) качается на инстансе за секунды
+    image: "pytorch/pytorch:2.16.0-cuda13.5-cudnn9-runtime"
+    optional: false
+    status: ready
+
+  - id: "18.6"
+    chapter: 18
+    title: "DDP и FSDP2 на 2×GPU (NCCL, torchrun); hours — GPU-часы: 2 карты × 0.5 ч"
+    gpu_min: RTX4090
+    gpu_rec: RTX4090
+    vram_min_gib: 8
+    hours: 1.0
+    volume_gb: 0
+    image: "pytorch/pytorch:2.16.0-cuda13.5-cudnn9-runtime"
+    optional: true
+    status: ready
+
+  - id: "19.4-gpu"
+    chapter: 19
+    title: "HF Trainer на GPU: USER-bge-m3 (bf16 full / LoRA / QLoRA bnb NF4), rubert-tiny2 на CUDA"
+    gpu_min: RTX4090
+    gpu_rec: RTX4090
+    vram_min_gib: 16           # full fine-tune 359M в bf16 + AdamW ≈ 7–9 GiB с активациями (оценка, см. гл. 19)
+    hours: 1.0
+    volume_gb: 20              # HF_HOME: USER-bge-m3 1.4 ГБ + rubert-tiny2 0.1 ГБ; runs/ch19 ≈ 3 ГБ (3 модели)
+    image: "pytorch/pytorch:2.16.0-cuda13.5-cudnn9-runtime (образ курса cloud/Dockerfile.cuda-pytorch)"
+    optional: false
+    status: ready
+
+  - id: "19.4-ddp"
+    chapter: 19
+    title: "Accelerate: свой цикл на 2 GPU (accelerate launch, DDP), по желанию"
+    gpu_min: RTX4090
+    gpu_rec: RTX4090
+    vram_min_gib: 16
+    hours: 1.0                 # 0.5 ч × 2 GPU: калькулятор считает 1 GPU, поэтому часы удвоены
+    volume_gb: 20
+    image: "pytorch/pytorch:2.16.0-cuda13.5-cudnn9-runtime (образ курса cloud/Dockerfile.cuda-pytorch)"
+    optional: true
+    status: ready
+
+  - id: "20.5"
+    chapter: 20
+    title: "Triton на GPU: ONNX CUDA EP + TensorRT engine, dynamic batching, perf_analyzer, DCGM (вместе с 21.3)"
+    gpu_min: RTX4090
+    gpu_rec: RTX5090
+    vram_min_gib: 16
+    hours: 2.0                 # одна аренда на 20.5 + 21.3; корневой диск 80 ГБ (образ Triton ~25–30 ГБ), сборка engine
+    volume_gb: 30
+    needs_vm: true             # Docker Compose (Triton + шлюз + Prometheus + DCGM)
+    image: "nvcr.io/nvidia/tritonserver:26.11-py3; nvcr.io/nvidia/k8s/dcgm-exporter:4.5.2-4.8.1-ubuntu22.04"
+    optional: false
+    status: ready
+
+  - id: "21.3"
+    chapter: 21
+    title: "ONNX → TensorRT: движки FP16/INT8, калибровка, trtexec-бенчмарк (на инстансе лабы 20.5)"
+    gpu_min: RTX4090
+    gpu_rec: RTX5090
+    vram_min_gib: 16
+    hours: 2.0
+    volume_gb: 30
+    image: "nvcr.io/nvidia/tensorrt:26.11-py3"
+    optional: false
+    status: ready
+
+  - id: "22.7"
+    chapter: 22
+    title: "MLOps на GPU-VM: стек гл. 22 с Triton KIND_GPU + DCGM exporter (+ vLLM Qwen3-8B, профиль llm)"
+    gpu_min: RTX4090
+    gpu_rec: L40S              # Triton + vLLM на одной GPU: 48 ГБ без компромиссов по max-model-len
+    vram_min_gib: 24           # vLLM Qwen3-8B bf16 (~16 ГиБ весов) + KV-кэш; без профиля llm хватит 4 ГиБ
+    hours: 1.5
+    volume_gb: 40              # HF_HOME (Qwen3-8B ~16 ГБ) + runs/ch22/serving
+    needs_vm: true             # docker compose с device reservations
+    image: "nvcr.io/nvidia/tritonserver:26.11-py3; nvcr.io/nvidia/k8s/dcgm-exporter:4.5.2-4.8.1-ubuntu22.04; vllm/vllm-openai:v0.35.0"
+    optional: true
+    status: ready
+
+  - id: "22.7-k8s"
+    chapter: 22
+    title: "Helm-чарт NormaBIM в управляемом Kubernetes с GPU-узлом (GPU Operator, ServiceMonitor), по желанию"
+    gpu_min: L4
+    gpu_rec: L40S
+    vram_min_gib: 24
+    hours: 2.0                 # создание кластера/узла и установка GPU Operator занимают заметную часть времени
+    volume_gb: 60              # PVC: model-store (RWX) + vllm-cache
+    needs_vm: true
+    image: "helm/normabim (values-gpu.yaml): tritonserver:26.11-py3, vllm/vllm-openai:v0.35.0"
+    optional: true
+    status: ready

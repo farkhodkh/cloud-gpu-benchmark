@@ -1,0 +1,36 @@
+# NormaBIM: Triton (энкодеры RAG) + FastAPI-шлюз + Prometheus (гл. 20). Запуск из корня bim-lab-code:
+#   python -m bimai.trt.triton_repo                         # модели и токенизаторы → model_repository
+#   docker compose -f triton-server/compose.yaml up -d --build
+#   docker compose -f triton-server/compose.yaml down
+# GPU (НЕ ЗАПУСКАЛОСЬ в курсе): docker compose -f triton-server/compose.yaml -f triton-server/compose.gpu.yaml up -d
+name: normabim-triton
+services:
+  triton:
+    build: { context: ., dockerfile: Dockerfile.triton }
+    image: normabim-triton:26.11
+    command: >
+      tritonserver --model-repository=/models
+                   --strict-readiness=true
+                   --log-verbose=0
+                   --metrics-interval-ms=2000
+    volumes:
+      - ./model_repository:/models:ro
+    ports: [ "8000:8000", "8001:8001", "8002:8002" ]     # HTTP (KServe v2), gRPC, метрики Prometheus
+    shm_size: 1g                                          # Python backend обменивается тензорами через /dev/shm
+    healthcheck:
+      test: [ "CMD", "curl", "-sf", "localhost:8000/v2/health/ready" ]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+  gateway:
+    build: { context: gateway }
+    image: normabim-rerank-gateway:dev
+    environment:
+      TRITON_URL: triton:8000
+    ports: [ "8090:8000" ]
+    depends_on: { triton: { condition: service_healthy } }
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    volumes: [ "./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" ]
+    ports: [ "9090:9090" ]
+    depends_on: [ triton, gateway ]

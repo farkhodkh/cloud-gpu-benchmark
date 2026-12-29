@@ -1,0 +1,91 @@
+# Цены облачных GPU для учебных расчётов (cloud/cost_calc.py).
+# Цены меняются каждую неделю: перед арендой смотрите страницу провайдера. Здесь — снимок с датой и источником.
+# price: USD за 1 GPU-час, on-demand (не spot/interruptible), без налогов/VAT; null = провайдер не публикует
+# цену для этого класса (или конфигурации 1×GPU) — «нет данных», а не ноль.
+meta:
+  date: "2026-12-22"
+  currency: USD
+  unit: "1 GPU-час, on-demand, 1×GPU, без НДС"
+
+gpu_classes:
+  RTX4090:   {vram_gib: 24,  cc: "8.9",  arch: "Ada Lovelace"}
+  RTX5090:   {vram_gib: 32,  cc: "12.0", arch: "Blackwell (GeForce)"}
+  L4:        {vram_gib: 24,  cc: "8.9",  arch: "Ada Lovelace"}
+  L40S:      {vram_gib: 48,  cc: "8.9",  arch: "Ada Lovelace"}
+  A100-80GB: {vram_gib: 80,  cc: "8.0",  arch: "Ampere"}
+  H100-80GB: {vram_gib: 80,  cc: "9.0",  arch: "Hopper"}
+
+providers:
+  runpod:
+    title: Runpod
+    vm_capable: false          # под — сам контейнер: Docker Compose / Kubernetes внутри недоступны
+    model: "поды — Docker-контейнеры на хостах Runpod (Secure Cloud — свои ЦОД; Community Cloud — сторонние хосты)"
+    billing: "посекундно (страница цен)"
+    storage: "container disk $0.10/GB-мес (стирается при stop); volume disk $0.10/GB-мес у работающего пода и $0.20 у остановленного; network storage $0.09 (standard) / $0.14 (high-performance) за GB-мес"
+    egress: "на странице цен не указан"
+    regions: "US, EU и др.; список — runpodctl datacenter list (пример в документации: EU-RO-1)"
+    source: https://www.runpod.io/pricing
+    storage_gb_month: 0.09     # network storage standard (страница цен)
+    gpus:
+      RTX4090:   {price: 0.89, variant: "Secure Cloud"}
+      RTX5090:   {price: 1.39, variant: "Secure Cloud"}
+      L4:        {price: 0.69, variant: "Secure Cloud"}
+      L40S:      {price: 1.09, variant: "Secure Cloud"}
+      A100-80GB: {price: 2.09, variant: "A100 PCIe 80GB; A100 SXM 80GB — $2.19"}
+      H100-80GB: {price: 2.89, variant: "H100 PCIe; H100 SXM — $4.39; H100 NVL 94GB — $3.19"}
+
+  vastai:
+    title: Vast.ai
+    vm_capable: true           # VM-шаблоны (бета, только потребительские GPU)
+    vm_gpus: [RTX4090, RTX5090]
+    model: "маркетплейс: Docker-контейнеры на хостах сторонних владельцев (VM-шаблоны — бета, только потребительские GPU); цену задаёт хост"
+    billing: "посекундно; хранение оплачивается, пока инстанс существует (и в остановленном), трафик — по тарифу хоста за байт"
+    storage: "диск инстанса — по тарифу хоста, тарифицируется и у остановленного; volumes — привязаны к физической машине"
+    egress: "по тарифу хоста (поле inet_up_cost/inet_down_cost в предложении)"
+    regions: "по всему миру; фильтр geolocation (код страны) и datacenter=true (Secure Cloud)"
+    source: https://vast.ai/pricing
+    storage_gb_month: null     # тариф хоста, виден в предложении
+    snapshot_source: "https://console.vast.ai/api/v0/bundles/ (публичный поиск предложений, 2026-12-22; 1×GPU, verified, on-demand; медиана dph_total — GPU + диск по умолчанию)"
+    gpus:
+      RTX4090:   {price: 0.46, variant: "медиана 46 предложений 24 GB; мин. $0.33; в ЕС 20 предложений $0.40–0.80"}
+      RTX5090:   {price: 0.76, variant: "медиана 55 предложений; мин. $0.45"}
+      L4:        {price: 0.63, variant: "медиана 4 предложений; мин. $0.22"}
+      L40S:      {price: 0.77, variant: "медиана 6 предложений; мин. $0.60"}
+      A100-80GB: {price: 1.00, variant: "A100 PCIe 80GB, медиана 9 предложений; A100 SXM4 80GB — медиана $1.04 (12)"}
+      H100-80GB: {price: 2.27, variant: "H100 SXM, медиана 3 предложений; H100 PCIe — медиана $2.67 (5)"}
+
+  lambda:
+    title: Lambda Cloud
+    vm_capable: true
+    model: "виртуальные машины (Ubuntu + Lambda Stack); инстанс нельзя остановить — только завершить (terminate)"
+    billing: "почасовая цена, списание поминутно; биллинг до terminate"
+    storage: "Filesystems — постоянное хранилище региона, цена показывается при создании; оплата, пока существует; без платы за ingress/egress"
+    egress: "за трафик Filesystems плата не берётся (Billing overview)"
+    regions: "US, Япония, Индия, Израиль, europe-central-1 (Германия)"
+    source: https://lambda.com/pricing
+    storage_gb_month: null     # показывается при создании Filesystem
+    gpus:
+      RTX4090:   {price: null, variant: "нет в каталоге"}
+      RTX5090:   {price: null, variant: "нет в каталоге"}
+      L4:        {price: null, variant: "нет в каталоге"}
+      L40S:      {price: null, variant: "нет в каталоге"}
+      A100-80GB: {price: null, variant: "1×A100 только 40 GB ($1.99); 80 GB — только 8× HGX A100 по $3.19/GPU-ч"}
+      H100-80GB: {price: 3.79, variant: "1× H100 PCIe; 1× H100 SXM — $4.89"}
+
+  nebius:
+    title: Nebius AI Cloud
+    vm_capable: true
+    model: "виртуальные машины (платформа + пресет), Managed Kubernetes; образы ubuntu24.04-cuda13.0 с драйвером"
+    billing: "GPU/vCPU/RAM — посекундно у работающей VM; у остановленной не тарифицируются (диски — да). shutdown изнутри ОС биллинг НЕ останавливает"
+    storage: "block network SSD от $0.053/GiB-мес; Shared Filesystem $0.08/GiB-мес; объектное хранилище от $0.0147/GiB-мес"
+    egress: "сетевой трафик и публичные IP бесплатны (страница цен)"
+    regions: "eu-north1 (Финляндия: H100, H200, L40S), eu-west1/eu-west2 (Франция), eu-south1 (Мадрид), eu-north2 (Исландия), UK, US, Израиль"
+    source: https://nebius.com/prices
+    storage_gb_month: 0.08     # Shared Filesystem
+    gpus:
+      RTX4090:   {price: null, variant: "нет в каталоге"}
+      RTX5090:   {price: null, variant: "нет в каталоге (есть RTX PRO 6000 96 GB — $1.80)"}
+      L4:        {price: null, variant: "нет в каталоге"}
+      L40S:      {price: 1.55, variant: "от $1.55 за пресет 1gpu-8vcpu-32gb (GPU $1.35 + vCPU + RAM), gpu-l40s-a, eu-north1"}
+      A100-80GB: {price: null, variant: "нет в каталоге"}
+      H100-80GB: {price: 4.50, variant: "H100 NVLink (gpu-h100-sxm), eu-north1"}
